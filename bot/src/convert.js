@@ -6,8 +6,9 @@ import ffmpegPath from "ffmpeg-static";
 import ffprobeStatic from "ffprobe-static";
 import { buildStickerExif, injectWebpExif } from "./exif.js";
 
-const FFMPEG = ffmpegPath;
-const FFPROBE = ffprobeStatic.path;
+// Android/Termux kimi yerlərdə sistem FFmpeg-i göstərmək üçün env ilə üstələmək olar.
+const FFMPEG = process.env.FFMPEG_PATH || ffmpegPath;
+const FFPROBE = process.env.FFPROBE_PATH || ffprobeStatic.path;
 
 export const STICKER_SIZE = 512;
 export const MAX_WEBP_BYTES = 1_000_000;

@@ -25,6 +25,27 @@ npm start
 
 İlk işə salmada terminalda QR kod çıxır: telefonda **WhatsApp → Bağlı cihazlar → Cihaz bağla** ilə skan et. Alternativ olaraq `.env`-də `PAIRING_NUMBER` yazsan, terminal 8 rəqəmli kod göstərəcək.
 
+## Telefonda istifadə (iki yol)
+
+**A) Bot kompüterdə/serverdə, telefon isə adi WhatsApp-la (tövsiyə olunur).**
+
+Bot Node.js prosesidir, telefonda dövlətli deyil; telefon isə yalnız adi WhatsApp işlədir. Kompüterdə bir dəfə `npm start` edib bağla, sonra **telefonunla** istənilən çatda video göndərib `.ssticker` yaz — stiker telefona gəlir. Kompüter (və ya server) işləməyə davam etməlidir; ona görə də daimi işləyən kompüter/Ucuz VPS daha rahatdır.
+
+**B) Bot Android telefonda özü (Termux).** Yalnız Android üçün: Termux-da Node.js və ffmpeg quraşdır, sistem FFmpeg-i göstər.
+
+```bash
+pkg install nodejs ffmpeg
+git clone <repo> && cd sound-sticker/bot
+npm install
+cp .env.example .env
+# .env-ə yaz:
+# FFMPEG_PATH=$PREFIX/bin/ffmpeg
+# FFPROBE_PATH=$PREFIX/bin/ffprobe
+npm start
+```
+
+iPhone-da Termux yoxdur; iPhone üçün A yolu (bot başqa yerdə) və ya soundsticker.app kimi hazır bot qalır.
+
 ## İstifadə
 
 - Hər hansı çatda (və ya özünə yazdığın çatda) video göndər, caption-a `.ssticker` yaz.
