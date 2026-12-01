@@ -687,8 +687,9 @@ export default function App() {
               )}
 
               <p className="hint">
-                Brauzer WhatsApp-a birbaşa stiker göndərə bilmir. WebP stikeri və səsi WhatsApp-ın
-                «Stiker yarat» ekranında birləşdir, ya da MP4 klipini video kimi göndər.
+                Brauzer WhatsApp-a birbaşa səsli stiker göndərə bilmir. <b>sound-sticker.mp4</b>
+                faylını <code>bot/</code> qovluğundakı köməkçiyə göndər — o, faylı əsl səsli stikerə
+                çevirib çata qaytarır (quraşdırma: <code>bot/README.md</code>).
               </p>
             </div>
           </aside>

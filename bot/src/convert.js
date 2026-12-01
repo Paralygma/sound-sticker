@@ -1,0 +1,183 @@
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import ffmpegPath from "ffmpeg-static";
+import ffprobeStatic from "ffprobe-static";
+import { buildStickerExif, injectWebpExif } from "./exif.js";
+
+const FFMPEG = ffmpegPath;
+const FFPROBE = ffprobeStatic.path;
+
+export const STICKER_SIZE = 512;
+export const MAX_WEBP_BYTES = 1_000_000;
+export const MAX_SECONDS = 10;
+export const MAX_AUDIO_SECONDS = 9.9;
+
+function run(bin, args) {
+  return new Promise((resolve, reject) => {
+    execFile(bin, args, { maxBuffer: 32 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error(`${error.message}\n${String(stderr).slice(-800)}`));
+        return;
+      }
+      resolve(String(stdout));
+    });
+  });
+}
+
+export async function probe(file) {
+  const out = await run(FFPROBE, [
+    "-v", "error",
+    "-show_entries", "format=duration:stream=codec_type",
+    "-of", "json",
+    file,
+  ]);
+  const data = JSON.parse(out);
+  const duration = Number(data?.format?.duration) || 0;
+  const streams = Array.isArray(data?.streams) ? data.streams : [];
+  return {
+    duration,
+    hasVideo: streams.some((s) => s.codec_type === "video"),
+    hasAudio: streams.some((s) => s.codec_type === "audio"),
+  };
+}
+
+async function encodeWebp(input, out, { seconds, fps, quality }) {
+  await run(FFMPEG, [
+    "-y", "-v", "error",
+    "-i", input,
+    "-t", seconds.toFixed(2),
+    "-an",
+    "-vf",
+    `scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=increase,` +
+      `crop=${STICKER_SIZE}:${STICKER_SIZE},fps=${fps},setpts=PTS-STARTPTS`,
+    "-c:v", "libwebp_anim",
+    "-lossless", "0",
+    "-q:v", String(quality),
+    "-compression_level", "4",
+    "-loop", "1",
+    out,
+  ]);
+}
+
+/** Two passes: WhatsApp mobile is picky and drops single-pass mono audio. */
+async function encodeAudio(input, work, out, seconds) {
+  const mid = join(work, "audio-pass1.ogg");
+  await run(FFMPEG, [
+    "-y", "-v", "error",
+    "-i", input,
+    "-t", seconds.toFixed(2),
+    "-vn",
+    "-c:a", "libopus",
+    "-b:a", "64k",
+    "-ac", "2",
+    "-ar", "48000",
+    "-vbr", "on",
+    "-application", "audio",
+    mid,
+  ]);
+  await run(FFMPEG, [
+    "-y", "-v", "error",
+    "-i", mid,
+    "-c:a", "libopus",
+    "-b:a", "32k",
+    "-ac", "1",
+    "-ar", "48000",
+    "-vbr", "on",
+    "-application", "voip",
+    out,
+  ]);
+}
+
+/**
+ * Turns any video file into the two halves of a WhatsApp sound sticker.
+ * @returns {Promise<{webp: Buffer, ogg: Buffer|null, seconds: number, fps: number, quality: number, attempts: number}>}
+ */
+export async function convertToSoundSticker(input, options = {}) {
+  const {
+    maxSeconds = MAX_SECONDS,
+    withSound = true,
+    pack = "Sound Sticker",
+    author = "freebuff",
+    emojis = ["🎵"],
+    log = () => {},
+  } = options;
+
+  const info = await probe(input);
+  if (!info.hasVideo) {
+    throw new Error("Faylda video yoxdur");
+  }
+  const seconds = Math.max(
+    0.5,
+    Math.min(maxSeconds, info.duration || maxSeconds, info.duration ? info.duration : maxSeconds),
+  );
+
+  const work = await mkdtemp(join(tmpdir(), "soundsticker-"));
+  const webpPath = join(work, "sticker.webp");
+  const oggPath = join(work, "sound.ogg");
+
+  try {
+    let webp = null;
+    let used = { fps: 15, quality: 70 };
+    let attempts = 0;
+    const ladder = [
+      { fps: 15, quality: 70 },
+      { fps: 15, quality: 55 },
+      { fps: 12, quality: 45 },
+      { fps: 12, quality: 32 },
+      { fps: 10, quality: 22 },
+    ];
+
+    for (const step of ladder) {
+      attempts += 1;
+      log(`webp ${step.fps} fps · q${step.quality}`);
+      await encodeWebp(input, webpPath, { seconds, ...step });
+      const raw = await readFile(webpPath);
+      webp = injectWebpExif(
+        raw,
+        buildStickerExif({ pack, author, emojis }),
+        { width: STICKER_SIZE, height: STICKER_SIZE },
+      );
+      used = step;
+      if (webp.length <= MAX_WEBP_BYTES) {
+        break;
+      }
+    }
+
+    const audioSeconds = Math.min(seconds, MAX_AUDIO_SECONDS);
+    let ogg = null;
+    if (withSound && info.hasAudio) {
+      await encodeAudio(input, work, oggPath, audioSeconds);
+      ogg = await readFile(oggPath);
+    }
+
+    // Persist the last good pair for debugging.
+    await writeFile(join(tmpdir(), "soundsticker-last.webp"), webp);
+    if (ogg) {
+      await writeFile(join(tmpdir(), "soundsticker-last.ogg"), ogg);
+    }
+
+    return {
+      webp,
+      ogg,
+      seconds: Math.min(seconds, Number((info.duration || seconds).toFixed(2))),
+      audioSeconds,
+      fps: used.fps,
+      quality: used.quality,
+      attempts,
+    };
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+export async function describe(file) {
+  const out = await run(FFPROBE, [
+    "-v", "error",
+    "-show_entries", "stream=codec_name,channels,sample_rate,width,height:format=duration,format_name",
+    "-of", "json",
+    file,
+  ]);
+  return JSON.parse(out);
+}

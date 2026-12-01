@@ -1,0 +1,19 @@
+{
+  "name": "sound-sticker-bot",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node src/selftest.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0",
+    "dotenv": "^17.2.3",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "pino": "^9.13.1",
+    "qrcode-terminal": "^0.12.0"
+  }
+}

@@ -1,0 +1,176 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import makeWASocket, {
+  DisconnectReason,
+  downloadMediaMessage,
+  fetchLatestBaileysVersion,
+  jidNormalizedUser,
+  normalizeMessageContent,
+  useMultiFileAuthState,
+} from "@whiskeysockets/baileys";
+import qrcode from "qrcode-terminal";
+import pino from "pino";
+import "dotenv/config";
+import { convertToSoundSticker } from "./convert.js";
+import { sendSoundSticker } from "./send.js";
+
+const COMMAND = (process.env.COMMAND || ".ssticker").toLowerCase();
+const AUTH_DIR = process.env.AUTH_DIR || "auth";
+const PAIRING_NUMBER = (process.env.PAIRING_NUMBER || "").replace(/[^\d]/g, "");
+const MAX_SECONDS = Number(process.env.MAX_SECONDS || 10);
+const WITH_SOUND = process.env.WITH_SOUND !== "false";
+const PACK = process.env.STICKER_PACK || "Sound Sticker";
+const AUTHOR = process.env.STICKER_AUTHOR || "freebuff";
+const SELF_CHAT_ANY_VIDEO = process.env.SELF_CHAT_ANY_VIDEO !== "false";
+const EMOJIS = (process.env.EMOJIS || "🎵").split(/[\s,]+/).filter(Boolean);
+
+const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function extractVideo(message) {
+  const content = normalizeMessageContent(message);
+  if (!content) {
+    return null;
+  }
+  if (content.videoMessage) {
+    return { media: content.videoMessage, caption: content.videoMessage.caption || "", kind: "video" };
+  }
+  if (content.documentMessage?.mimetype?.startsWith("video/")) {
+    return { media: content.documentMessage, caption: content.documentMessage.caption || "", kind: "document" };
+  }
+  return null;
+}
+
+function isTrigger(caption) {
+  return String(caption || "").trim().toLowerCase().startsWith(COMMAND);
+}
+
+async function react(sock, jid, key, text) {
+  try {
+    await sock.sendMessage(jid, { react: { text, key } });
+  } catch {
+    /* reactions are cosmetic */
+  }
+}
+
+async function handle(sock, msg) {
+  if (!msg.message) {
+    return;
+  }
+  const video = extractVideo(msg.message);
+  if (!video) {
+    return;
+  }
+
+  const jid = msg.key.remoteJid;
+  const selfJid = jidNormalizedUser(sock.user?.id || "");
+  const fromSelfChat = jidNormalizedUser(jid) === selfJid;
+  const triggered = isTrigger(video.caption) || (fromSelfChat && SELF_CHAT_ANY_VIDEO);
+  if (!triggered) {
+    return;
+  }
+
+  console.log(`\n▶ ${video.kind} · ${(video.media.fileLength || 0) / 1024 | 0} KB · səs: ${WITH_SOUND}`);
+  await react(sock, jid, msg.key, "⏳");
+
+  let tempPath = null;
+  try {
+    const buffer = await downloadMediaMessage(msg, "buffer", {});
+    if (!buffer?.length) {
+      throw new Error("Video endirilə bilmədi");
+    }
+    await mkdir(".tmp", { recursive: true });
+    tempPath = join(".tmp", `in-${Date.now()}.mp4`);
+    await writeFile(tempPath, buffer);
+
+    const sticker = await convertToSoundSticker(tempPath, {
+      maxSeconds: MAX_SECONDS,
+      withSound: WITH_SOUND,
+      pack: PACK,
+      author: AUTHOR,
+      emojis: EMOJIS,
+      log: (label) => process.stdout.write(`\r  ${label}          `),
+    });
+
+    const sent = await sendSoundSticker(
+      sock,
+      jid,
+      {
+        webp: sticker.webp,
+        ogg: sticker.ogg,
+        seconds: sticker.seconds,
+        audioSeconds: sticker.audioSeconds,
+        emojis: EMOJIS,
+      },
+      logger,
+    );
+
+    console.log(
+      `\r  hazır: ${(sticker.webp.length / 1024).toFixed(0)} KB webp · ` +
+        `${sticker.ogg ? (sticker.ogg.length / 1024).toFixed(0) + " KB ogg" : "səssiz"} · ` +
+        `${sticker.seconds.toFixed(1)} san · ${sent.withSound ? "səsli stiker" : "stiker"} göndərildi`,
+    );
+    await react(sock, jid, msg.key, "✅");
+  } catch (error) {
+    console.error(`\n✗ ${error?.message || error}`);
+    await react(sock, jid, msg.key, "❌");
+  }
+}
+
+async function start() {
+  await mkdir(AUTH_DIR, { recursive: true });
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger,
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
+    browser: ["Sound Sticker", "Desktop", "1.0.0"],
+  });
+
+  sock.ev.on("creds.update", saveCreds);
+  sock.ev.on("messages.upsert", ({ messages, type }) => {
+    if (type !== "notify" && type !== "append") {
+      return;
+    }
+    for (const msg of messages) {
+      void handle(sock, msg);
+    }
+  });
+
+  sock.ev.on("connection.update", async (update) => {
+    const { connection, lastDisconnect, qr } = update;
+    if (qr && !PAIRING_NUMBER) {
+      console.log("\nWhatsApp → Bağlı cihazlar → Cihaz bağla seçib bu QR-ı skan et:\n");
+      qrcode.generate(qr, { small: true });
+    }
+    if (connection === "open") {
+      console.log(`\n✓ Bağlandı: ${sock.user?.id}. İndi hər hansı çata video göndər, caption-a "${COMMAND}" yaz.`);
+    }
+    if (connection === "close") {
+      const code = lastDisconnect?.error?.output?.statusCode;
+      if (code === DisconnectReason.loggedOut) {
+        console.log("✗ Cihaz çıxarılıb. auth/ qovluğunu silib yenidən işə sal.");
+        process.exit(1);
+      }
+      console.log("… bağlantı kəsildi, yenidən qoşuluram");
+      await sleep(2000);
+      await start();
+    }
+  });
+
+  if (PAIRING_NUMBER && !sock.authState.creds.registered) {
+    await sleep(1500);
+    const code = await sock.requestPairingCode(PAIRING_NUMBER);
+    console.log(`\nTelefonda: WhatsApp → Bağlı cihazlar → Cihaz bağla → Telefon nömrəsi ilə bağla\nKod: ${code}\n`);
+  }
+}
+
+process.on("unhandledRejection", (error) => {
+  console.error("Gözlənilməyən xəta:", error?.message || error);
+});
+
+await start();
