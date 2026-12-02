@@ -29,7 +29,11 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
     throw new Error("Soket media yükləyə bilmir (bağlantı hazır deyil)");
   }
 
-  const userJid = sock.authState?.creds?.me?.id || sock.user?.id;
+  // In @lid chats our own LID must be used, otherwise the addressing is
+  // malformed and WhatsApp rejects the stanza with smax-invalid (479).
+  const me = sock.authState?.creds?.me || sock.user || {};
+  const userJid =
+    String(jid || "").endsWith("@lid") && me.lid ? me.lid : me.id;
   if (!userJid) {
     throw new Error("İstifadəçi JID-i tapılmadı (bağlantı hazır deyil)");
   }
