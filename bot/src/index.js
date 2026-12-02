@@ -63,8 +63,10 @@ async function handle(sock, msg) {
   }
 
   const jid = msg.key.remoteJid;
-  const selfJid = jidNormalizedUser(sock.user?.id || "");
-  const fromSelfChat = jidNormalizedUser(jid) === selfJid;
+  const selfJids = [sock.user?.id, sock.user?.lid, sock.authState?.creds?.me?.id, sock.authState?.creds?.me?.lid]
+    .filter(Boolean)
+    .map((value) => jidNormalizedUser(value));
+  const fromSelfChat = selfJids.includes(jidNormalizedUser(jid));
   const triggered = isTrigger(video.caption) || (fromSelfChat && SELF_CHAT_ANY_VIDEO);
   if (!triggered) {
     return;
