@@ -5,7 +5,7 @@ import { composeFrame, STICKER_SIZE, type StickerStyle } from "./render";
 export const MAX_SECONDS = 10;
 export const STICKER_MAX_BYTES = 500 * 1024;
 export const AUDIO_MAX_BYTES = 1024 * 1024;
-export const TARGET_FPS = 15;
+export const TARGET_FPS = 24;
 
 export type Progress = (label: string, ratio: number) => void;
 
@@ -161,7 +161,7 @@ export async function buildSticker(
 
   const fps = TARGET_FPS;
   const count = Math.max(2, Math.round((end - start) * fps));
-  const qualities = [0.88, 0.75, 0.6, 0.45, 0.32];
+  const qualities = [0.92, 0.82, 0.7, 0.55, 0.42];
 
   // 1. Probe a few frames so the whole animation can be sized in one pass.
   const probeCount = Math.min(3, count);
