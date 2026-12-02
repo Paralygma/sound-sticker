@@ -20,7 +20,7 @@ const PAIRING_NUMBER = (process.env.PAIRING_NUMBER || "").replace(/[^\d]/g, "");
 const MAX_SECONDS = Number(process.env.MAX_SECONDS || 10);
 const WITH_SOUND = process.env.WITH_SOUND !== "false";
 const PACK = process.env.STICKER_PACK || "Sound Sticker";
-const AUTHOR = process.env.STICKER_AUTHOR || "freebuff";
+const AUTHOR = process.env.STICKER_AUTHOR || "paralygma";
 const SELF_CHAT_ANY_VIDEO = process.env.SELF_CHAT_ANY_VIDEO !== "false";
 const EMOJIS = (process.env.EMOJIS || "🎵").split(/[\s,]+/).filter(Boolean);
 

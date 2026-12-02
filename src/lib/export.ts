@@ -5,7 +5,7 @@ import { composeFrame, STICKER_SIZE, type StickerStyle } from "./render";
 export const MAX_SECONDS = 10;
 export const STICKER_MAX_BYTES = 500 * 1024;
 export const AUDIO_MAX_BYTES = 1024 * 1024;
-export const TARGET_FPS = 12;
+export const TARGET_FPS = 24;
 
 export type Progress = (label: string, ratio: number) => void;
 
@@ -208,7 +208,7 @@ export async function buildSticker(
     file: frame.file,
     durationMs: frame.durationMs,
   }));
-  let bytes = buildAnimatedWebp(frames, STICKER_SIZE);
+  let bytes = buildAnimatedWebp(frames, STICKER_SIZE, 3);
   while (bytes.length > STICKER_MAX_BYTES && fps / drop > 2) {
     drop *= 2;
     frames = encoded
@@ -217,7 +217,7 @@ export async function buildSticker(
         file: frame.file,
         durationMs: Math.round((1000 / fps) * drop),
       }));
-    bytes = buildAnimatedWebp(frames, STICKER_SIZE);
+    bytes = buildAnimatedWebp(frames, STICKER_SIZE, 3);
     onProgress("ölçü uyğunlaşdırılır", 0.96);
   }
 

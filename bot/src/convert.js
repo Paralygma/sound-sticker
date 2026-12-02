@@ -79,7 +79,7 @@ async function encodeWebp(input, out, { seconds, fps, quality }) {
     "-lossless", "0",
     "-q:v", String(quality),
     "-compression_level", "4",
-    "-loop", "1",
+    "-loop", "3",
     out,
   ]);
 }
@@ -122,7 +122,7 @@ export async function convertToSoundSticker(input, options = {}) {
     maxSeconds = MAX_SECONDS,
     withSound = true,
     pack = "Sound Sticker",
-    author = "freebuff",
+    author = "paralygma",
     emojis = ["🎵"],
     log = () => {},
   } = options;
@@ -142,9 +142,13 @@ export async function convertToSoundSticker(input, options = {}) {
 
   try {
     let webp = null;
-    let used = { fps: 15, quality: 70 };
+    let used = { fps: 24, quality: 75 };
     let attempts = 0;
     const ladder = [
+      { fps: 24, quality: 75 },
+      { fps: 24, quality: 60 },
+      { fps: 20, quality: 50 },
+      { fps: 18, quality: 40 },
       { fps: 15, quality: 70 },
       { fps: 15, quality: 55 },
       { fps: 12, quality: 45 },
