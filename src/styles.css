@@ -1,17 +1,22 @@
 :root {
-  --bg: #0a0b0c;
-  --panel: rgba(255, 255, 255, 0.028);
-  --panel-strong: #0d0f11;
-  --line: rgba(255, 255, 255, 0.09);
-  --line-strong: rgba(255, 255, 255, 0.16);
-  --text: #f1f3ee;
-  --muted: #8b9188;
-  --accent: #c9f24d;
-  --accent-dim: rgba(201, 242, 77, 0.16);
-  --danger: #ff8a7a;
+  --bg: #f6f1ef;
+  --panel: #ffffff;
+  --panel-strong: #faf7f6;
+  --line: #e6dcd9;
+  --line-strong: #cfc3c0;
+  --text: #1a1314;
+  --muted: #5a4e50;
+  --muted-2: #85797b;
+  --accent: #dc0f1c;
+  --accent-dim: rgba(220, 15, 28, 0.12);
+  --accent-soft: #fff1f0;
+  --danger: #c40c18;
+  --ok: #178a46;
   --font:
-    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --display: "Unbounded", "Arial Black", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+  --shadow-card: 0 1px 0 rgba(26, 19, 20, 0.04), 0 12px 28px -14px rgba(26, 19, 20, 0.28);
 }
 
 * {
@@ -29,8 +34,8 @@ body {
   color: var(--text);
   font-family: var(--font);
   background:
-    radial-gradient(900px 520px at 78% -12%, rgba(201, 242, 77, 0.1), transparent 70%),
-    radial-gradient(700px 520px at 6% 104%, rgba(70, 120, 255, 0.09), transparent 70%),
+    radial-gradient(900px 520px at 78% -12%, rgba(220, 15, 28, 0.08), transparent 70%),
+    radial-gradient(700px 520px at 6% 104%, rgba(255, 210, 63, 0.08), transparent 70%),
     var(--bg);
   -webkit-font-smoothing: antialiased;
 }
@@ -82,7 +87,7 @@ input {
   display: block;
   width: 3px;
   border-radius: 2px;
-  background: #0b0c0e;
+  background: #ffffff;
   animation: bar 1.4s ease-in-out infinite;
 }
 
@@ -125,6 +130,7 @@ input {
 .brand-text strong {
   font-size: 15px;
   font-weight: 700;
+  font-family: var(--display);
   letter-spacing: -0.015em;
 }
 
@@ -180,6 +186,7 @@ input {
   margin: 0;
   font-size: clamp(38px, 5.6vw, 76px);
   font-weight: 800;
+  font-family: var(--display);
   line-height: 0.94;
   letter-spacing: -0.045em;
 }
@@ -234,6 +241,7 @@ input {
     var(--panel);
   border: 1.5px dashed var(--line-strong);
   border-radius: 26px;
+  box-shadow: var(--shadow-card);
   cursor: pointer;
   transition:
     border-color 0.2s ease,
@@ -264,7 +272,7 @@ input {
   width: 54px;
   height: 54px;
   margin-bottom: 6px;
-  color: #0b0c0e;
+  color: #ffffff;
   font-size: 20px;
   font-weight: 700;
   background: var(--accent);
@@ -284,7 +292,7 @@ input {
 .dropzone small {
   margin-top: 12px;
   max-width: 30ch;
-  color: #666c64;
+  color: var(--muted-2);
   font-family: var(--mono);
   font-size: 10.5px;
   line-height: 1.5;
@@ -309,6 +317,7 @@ input {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 22px;
+  box-shadow: var(--shadow-card);
 }
 
 .stage-head {
@@ -339,7 +348,7 @@ input {
   aspect-ratio: 1;
   margin: 0 auto;
   overflow: hidden;
-  background: #07090a;
+  background: #faf7f6;
   border-radius: 16px;
   box-shadow:
     0 23px 60px rgba(0, 0, 0, 0.55),
@@ -379,7 +388,7 @@ input {
   place-items: center;
   width: 46px;
   height: 46px;
-  color: #0b0c0e;
+  color: #ffffff;
   font-size: 13px;
   background: var(--accent);
   border: 0;
@@ -421,6 +430,7 @@ input {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 18px;
+  box-shadow: var(--shadow-card);
 }
 
 .card-export {
@@ -559,7 +569,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .input::placeholder {
-  color: #5d635b;
+  color: var(--muted-2);
 }
 
 .input:focus {
@@ -688,7 +698,7 @@ input[type="range"]::-moz-range-thumb {
 .primary {
   width: 100%;
   padding: 14px 16px;
-  color: #0b0c0e;
+  color: #ffffff;
   font-size: 14.5px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -809,7 +819,7 @@ input[type="range"]::-moz-range-thumb {
 
 .hint {
   margin: 0;
-  color: #757b72;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.55;
 }
@@ -850,7 +860,7 @@ footer {
   justify-content: space-between;
   padding-top: 16px;
   border-top: 1px solid var(--line);
-  color: #5f655d;
+  color: var(--muted-2);
   font-size: 11px;
 }
 
