@@ -13,16 +13,17 @@ const EXIF_FLAG = 0x08;
 const ALPHA_FLAG = 0x10;
 const ANIM_FLAG = 0x02;
 
-export function buildStickerExif({ pack, author, packId = "com.paralygma.soundsticker", emojis = [""] }) {
-  const json = Buffer.from(
-    JSON.stringify({
-      "sticker-pack-id": packId,
-      "sticker-pack-name": pack,
-      "sticker-pack-publisher": author,
-      emojis,
-    }),
-    "utf8",
-  );
+export function buildStickerExif({ pack, author, packId = "com.paralygma.soundsticker", emojis = [""], soundSha256 = null }) {
+  const obj = {
+    "sticker-pack-id": packId,
+    "sticker-pack-name": pack,
+    "sticker-pack-publisher": author,
+    emojis,
+  };
+  if (soundSha256) {
+    obj["sound-sha256"] = soundSha256;
+  }
+  const json = Buffer.from(JSON.stringify(obj), "utf8");
   const header = Buffer.from(TIFF_HEADER);
   header.writeUInt32LE(json.length, 14);
   return Buffer.concat([header, json]);

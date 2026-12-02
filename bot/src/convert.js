@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -73,13 +74,14 @@ async function encodeWebp(input, out, { seconds, fps, quality }) {
     "-t", seconds.toFixed(2),
     "-an",
     "-vf",
-    `scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=increase,` +
-      `crop=${STICKER_SIZE}:${STICKER_SIZE},fps=${fps},setpts=PTS-STARTPTS`,
+    `fps=${fps},scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=increase:` +
+      `flags=lanczos,crop=${STICKER_SIZE}:${STICKER_SIZE},format=yuva420p,setpts=PTS-STARTPTS`,
     "-c:v", "libwebp_anim",
     "-lossless", "0",
+    "-preset", "picture",
     "-q:v", String(quality),
-    "-compression_level", "4",
-    "-loop", "3",
+    "-cr_threshold", "0",
+    "-loop", "0",
     out,
   ]);
 }
@@ -142,25 +144,22 @@ export async function convertToSoundSticker(input, options = {}) {
 
   try {
     let webp = null;
-    let used = { fps: 24, quality: 75 };
+    let used = { fps: 20, quality: 80 };
     let attempts = 0;
     const ladder = [
-      { fps: 24, quality: 75 },
-      { fps: 24, quality: 60 },
-      { fps: 20, quality: 50 },
-      { fps: 18, quality: 40 },
-      { fps: 15, quality: 70 },
-      { fps: 15, quality: 55 },
-      { fps: 12, quality: 45 },
-      { fps: 12, quality: 32 },
-      { fps: 10, quality: 22 },
-      { fps: 10, quality: 15 },
-      { fps: 8, quality: 12 },
-      { fps: 6, quality: 10 },
-      { fps: 5, quality: 8 },
-      { fps: 4, quality: 6 },
-      { fps: 3, quality: 4 },
-      { fps: 2, quality: 3 },
+      { fps: 20, quality: 80 },
+      { fps: 20, quality: 65 },
+      { fps: 15, quality: 78 },
+      { fps: 15, quality: 62 },
+      { fps: 12, quality: 72 },
+      { fps: 12, quality: 55 },
+      { fps: 10, quality: 65 },
+      { fps: 10, quality: 48 },
+      { fps: 8, quality: 55 },
+      { fps: 8, quality: 40 },
+      { fps: 6, quality: 45 },
+      { fps: 5, quality: 38 },
+      { fps: 4, quality: 32 },
     ];
 
     for (const step of ladder) {
@@ -187,9 +186,17 @@ export async function convertToSoundSticker(input, options = {}) {
 
     const audioSeconds = Math.min(seconds, MAX_AUDIO_SECONDS);
     let ogg = null;
+    let soundSha256 = null;
     if (withSound && info.hasAudio) {
       await encodeAudio(input, work, oggPath, audioSeconds);
       ogg = await readFile(oggPath);
+      soundSha256 = createHash("sha256").update(ogg).digest("base64");
+      // Re-stamp EXIF now that we know the audio hash (WhatsApp checks it).
+      webp = injectWebpExif(
+        webp,
+        buildStickerExif({ pack, author, emojis, soundSha256 }),
+        { width: STICKER_SIZE, height: STICKER_SIZE },
+      );
     }
 
     // Persist the last good pair for debugging.
