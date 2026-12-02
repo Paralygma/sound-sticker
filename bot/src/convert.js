@@ -134,7 +134,7 @@ export async function convertToSoundSticker(input, options = {}) {
   if (!info.hasVideo) {
     throw new Error("Faylda video yoxdur");
   }
-  let seconds = Math.max(
+  const seconds = Math.max(
     0.5,
     Math.min(maxSeconds, info.duration || maxSeconds, info.duration ? info.duration : maxSeconds),
   );
@@ -166,44 +166,6 @@ export async function convertToSoundSticker(input, options = {}) {
       { fps: 25, quality: 6 },
     ];
 
-    // If full duration cannot fit even at lowest quality, shorten the animation
-    // (fps stays >= 25) until it fits under the WhatsApp limit.
-    const durationCandidates = [];
-    for (let d = seconds; d >= 2; d = Math.max(2, d - 2)) {
-      const r = Math.round(d * 10) / 10;
-      if (!durationCandidates.includes(r)) durationCandidates.push(r);
-      if (d <= 2) break;
-    }
-
-    const lowest = { fps: 25, quality: 6 };
-    let fitDuration = null;
-    for (const dur of durationCandidates) {
-      if (dur < seconds) {
-        log(`müddət qısaldılır: ${dur}s`);
-      }
-      attempts += 1;
-      log(`yoxlanır ${dur}s · ${lowest.fps} fps · q${lowest.quality}`);
-      await encodeWebp(input, webpPath, { seconds: dur, ...lowest });
-      const rawLow = await readFile(webpPath);
-      const lowWebp = injectWebpExif(
-        rawLow,
-        buildStickerExif({ pack, author, emojis }),
-        { width: STICKER_SIZE, height: STICKER_SIZE },
-      );
-      if (lowWebp.length <= MAX_WEBP_BYTES) {
-        fitDuration = dur;
-        break;
-      }
-    }
-
-    if (fitDuration === null) {
-      throw new Error(
-        `Stiker həcmi limiti aşdı: ${(webp?.length || 0) / 1024 | 0} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB`,
-      );
-    }
-
-    seconds = fitDuration;
-    webp = null;
     let fit = false;
     for (const step of ladder) {
       attempts += 1;
@@ -224,7 +186,8 @@ export async function convertToSoundSticker(input, options = {}) {
 
     if (!fit || webp.length > MAX_WEBP_BYTES) {
       throw new Error(
-        `Stiker həcmi limiti aşdı: ${(webp.length / 1024).toFixed(0)} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB`,
+        `Stiker həcmi limiti aşdı: ${(webp.length / 1024).toFixed(0)} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB. ` +
+          `Video çox uzundur və ya çox detallıdır; müddəti qısaltın və ya daha sadə video seçin.`,
       );
     }
 
