@@ -94,6 +94,18 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
   return { messageId, withSound: Boolean(audioBytes) };
 }
 
+/**
+ * Sends the sticker without sound. Used as a safety net when WhatsApp rejects
+ * the sound-sticker envelope, so the user still gets a usable sticker.
+ */
+export async function sendPlainSticker(sock, jid, payload) {
+  const sent = await sock.sendMessage(jid, {
+    sticker: payload.webp,
+    mimetype: "image/webp",
+  });
+  return { messageId: sent?.key?.id || null, withSound: false };
+}
+
 // Kept for tests/back-compat: builds the legacy audioStickerMessage envelope.
 export function buildSoundStickerContent({ stickerMessage, audioMessage, emojis = ["🎵"], seconds }) {
   const sticker = {

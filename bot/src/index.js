@@ -12,7 +12,7 @@ import qrcode from "qrcode-terminal";
 import pino from "pino";
 import "dotenv/config";
 import { convertToSoundSticker } from "./convert.js";
-import { sendSoundSticker } from "./send.js";
+import { sendPlainSticker, sendSoundSticker } from "./send.js";
 
 const COMMAND = (process.env.COMMAND || ".ssticker").toLowerCase();
 const AUTH_DIR = process.env.AUTH_DIR || "auth";
@@ -94,23 +94,46 @@ async function handle(sock, msg) {
       log: (label) => process.stdout.write(`\r  ${label}          `),
     });
 
-    const sent = await sendSoundSticker(
-      sock,
-      jid,
-      {
-        webp: sticker.webp,
-        ogg: sticker.ogg,
-        seconds: sticker.seconds,
-        audioSeconds: sticker.audioSeconds,
-        emojis: EMOJIS,
-      },
-      logger,
-    );
+    let sent;
+    try {
+      sent = await sendSoundSticker(
+        sock,
+        jid,
+        {
+          webp: sticker.webp,
+          ogg: sticker.ogg,
+          seconds: sticker.seconds,
+          audioSeconds: sticker.audioSeconds,
+          emojis: EMOJIS,
+        },
+        logger,
+      );
+    } catch (error) {
+      if (!sticker.ogg) {
+        throw error;
+      }
+      // The server occasionally refuses the sound-sticker envelope (479
+      // smax-invalid). A silent sticker is far better than no sticker.
+      console.error(`\n  səsli stiker rədd olundu: ${error?.message || error}`);
+      console.error("  səssiz stiker kimi yenidən göndərilir");
+      sent = await sendPlainSticker(sock, jid, { webp: sticker.webp });
+      await sock
+        .sendMessage(
+          jid,
+          {
+            text:
+              "Səs əlavə olunmadı (WhatsApp səsli stikeri qəbul etmədi) — stiker səssiz göndərildi.\n" +
+              "Alıcının WhatsApp-ı səsli stikerləri dəstəkləməlidir: Android beta 2.26.47+, iOS 26.46.10+.",
+          },
+          { quoted: msg },
+        )
+        .catch(() => {});
+    }
 
     console.log(
       `\r  hazır: ${(sticker.webp.length / 1024).toFixed(0)} KB webp · ` +
         `${sticker.ogg ? (sticker.ogg.length / 1024).toFixed(0) + " KB ogg" : "səssiz"} · ` +
-        `${sticker.seconds.toFixed(1)} san · ${sent.withSound ? "səsli stiker" : "stiker"} göndərildi`,
+        `${sticker.seconds.toFixed(1)} san · ${sent.withSound ? "səsli stiker" : "səssiz stiker (fallback)"} göndərildi`,
     );
     await react(sock, jid, msg.key, "✅");
   } catch (error) {

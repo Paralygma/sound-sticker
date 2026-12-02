@@ -1,6 +1,14 @@
-import { buildAnimatedWebp, type WebpFrame } from "./webp";
 import { buildOggOpus, type OpusPacket } from "./ogg";
-import { composeFrame, STICKER_SIZE, type StickerStyle } from "./render";
+import { STICKER_SIZE, composeFrame, type StickerStyle } from "./render";
+import {
+  canCaptureByPlayback,
+  captureByPlayback,
+  captureBySeeking,
+  seekTo,
+  type CaptureOptions,
+} from "./capture";
+import { StickerAssembler, createCanvasEncoder, type StickerResult } from "./sticker";
+import { WorkerStickerEncoder, supportsWorkerEncoding } from "./worker-encoder";
 
 export const MAX_SECONDS = 10;
 export const STICKER_MAX_BYTES = 500 * 1024;
@@ -20,35 +28,23 @@ export type StickerBuild = {
 
 type MimeCandidate = { mime: string; ext: string };
 
+type EncoderOptions = {
+  size: number;
+  limit: number;
+  fps: number;
+  totalFrames: number;
+  onProgress?: (frames: number) => void;
+};
+
+/** Both the worker and the main-thread fallback expose this shape. */
+type FrameEncoder = {
+  addFrame: (pixels: Uint8ClampedArray, durationMs: number) => Promise<void>;
+  finish: () => Promise<StickerResult>;
+  reset: () => void;
+  dispose: () => void;
+};
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function seekTo(video: HTMLVideoElement, time: number): Promise<void> {
-  return new Promise((resolve) => {
-    const limit = Number.isFinite(video.duration)
-      ? Math.max(0, video.duration - 0.001)
-      : time;
-    const target = Math.max(0, Math.min(time, limit));
-    if (Math.abs(video.currentTime - target) < 0.004 && video.readyState >= 2) {
-      resolve();
-      return;
-    }
-
-    let timer = 0;
-    let settled = false;
-    const finish = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      video.removeEventListener("seeked", finish);
-      window.clearTimeout(timer);
-      resolve();
-    };
-    timer = window.setTimeout(finish, 1200);
-    video.addEventListener("seeked", finish);
-    video.currentTime = target;
-  });
-}
 
 /* ------------------------------------------------------------------ */
 /* MIME capabilities                                                  */
@@ -135,6 +131,101 @@ function graphFor(video: HTMLVideoElement): Graph {
 /* Sticker (.webp)                                                     */
 /* ------------------------------------------------------------------ */
 
+function createMainThreadEncoder(options: EncoderOptions): FrameEncoder {
+  let assembler = new StickerAssembler({
+    size: options.size,
+    limit: options.limit,
+    fps: options.fps,
+    totalFrames: options.totalFrames,
+    encode: createCanvasEncoder(),
+  });
+  return {
+    async addFrame(pixels, durationMs) {
+      await assembler.addFrame(pixels, durationMs);
+      options.onProgress?.(assembler.frameCount);
+    },
+    finish: () => assembler.finish(),
+    reset() {
+      assembler = new StickerAssembler({
+        size: options.size,
+        limit: options.limit,
+        fps: options.fps,
+        totalFrames: options.totalFrames,
+        encode: createCanvasEncoder(),
+      });
+    },
+    dispose() {
+      /* nothing to release */
+    },
+  };
+}
+
+async function runBuild(
+  video: HTMLVideoElement,
+  start: number,
+  end: number,
+  style: StickerStyle,
+  onProgress: Progress,
+  useWorker: boolean,
+): Promise<StickerBuild> {
+  const totalFrames = Math.max(2, Math.round((end - start) * TARGET_FPS));
+  const durationMs = Math.round(1000 / TARGET_FPS);
+  const options: EncoderOptions = {
+    size: STICKER_SIZE,
+    limit: STICKER_MAX_BYTES,
+    fps: TARGET_FPS,
+    totalFrames,
+    onProgress: (frames) =>
+      onProgress(
+        "kadrlar kodlaşdırılır",
+        0.55 + (0.4 * Math.min(frames, totalFrames)) / Math.max(1, totalFrames),
+      ),
+  };
+
+  const encoder: FrameEncoder = useWorker
+    ? new WorkerStickerEncoder(options)
+    : createMainThreadEncoder(options);
+
+  try {
+    const capture: CaptureOptions = {
+      video,
+      start,
+      end,
+      fps: TARGET_FPS,
+      style,
+      sink: (pixels) => encoder.addFrame(pixels, durationMs),
+      onProgress: (ratio) => onProgress("kadrlar tutulur", ratio * 0.55),
+    };
+
+    if (canCaptureByPlayback(video)) {
+      try {
+        await captureByPlayback({ ...capture, maxQueue: 5 });
+      } catch (error) {
+        console.warn("[sound-sticker] playback capture failed, seeking instead:", error);
+        encoder.reset();
+        await captureBySeeking(capture);
+      }
+    } else {
+      await captureBySeeking(capture);
+    }
+
+    const result = await encoder.finish();
+    const buffer = result.bytes.buffer.slice(
+      result.bytes.byteOffset,
+      result.bytes.byteOffset + result.bytes.byteLength,
+    ) as ArrayBuffer;
+
+    return {
+      blob: new Blob([buffer], { type: "image/webp" }),
+      fps: result.fps,
+      frameCount: result.frameCount,
+      quality: result.quality,
+    };
+  } finally {
+    encoder.dispose();
+  }
+}
+
 export async function buildSticker(
   video: HTMLVideoElement,
   start: number,
@@ -142,102 +233,19 @@ export async function buildSticker(
   style: StickerStyle,
   onProgress: Progress,
 ): Promise<StickerBuild> {
-  const canvas = document.createElement("canvas");
-  canvas.width = STICKER_SIZE;
-  canvas.height = STICKER_SIZE;
-  const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) {
-    throw new Error("Canvas 2D dəstəklənmir");
-  }
+  const modes = supportsWorkerEncoding() ? [true, false] : [false];
+  let lastError: unknown = null;
 
-  const encode = (quality: number) =>
-    new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) => (blob ? resolve(blob) : reject(new Error("WebP kodlaşdırması alınmadı"))),
-        "image/webp",
-        quality,
-      );
-    });
-
-  const fps = TARGET_FPS;
-  const count = Math.max(2, Math.round((end - start) * fps));
-  const qualities = [0.92, 0.82, 0.7, 0.55, 0.42, 0.3, 0.2];
-
-  // 1. Probe a few frames so the whole animation can be sized in one pass.
-  const probeCount = Math.min(3, count);
-  const probeIndexes = Array.from({ length: probeCount }, (_, i) =>
-    Math.round((i * (count - 1)) / Math.max(1, probeCount - 1)),
-  );
-
-  let quality = qualities[qualities.length - 1];
-  for (let q = 0; q < qualities.length; q += 1) {
-    const candidate = qualities[q];
-    let bytes = 0;
-    for (let i = 0; i < probeCount; i += 1) {
-      onProgress(
-        "keyfiyyət ölçülür",
-        0.04 + ((q * probeCount + i) / (qualities.length * probeCount)) * 0.06,
-      );
-      await seekTo(video, Math.min(end - 0.02, start + probeIndexes[i] / fps));
-      composeFrame(ctx, video, style);
-      bytes += (await encode(candidate)).size;
-    }
-    quality = candidate;
-    const estimate = (bytes / probeCount) * count;
-    if (estimate <= STICKER_MAX_BYTES * 0.9) {
-      break;
+  for (const useWorker of modes) {
+    try {
+      return await runBuild(video, start, end, style, onProgress, useWorker);
+    } catch (error) {
+      lastError = error;
+      console.warn("[sound-sticker] sticker build failed, trying fallback:", error);
     }
   }
 
-  // 2. Encode every frame at the chosen quality.
-  const encoded: { file: Uint8Array; durationMs: number }[] = [];
-  for (let i = 0; i < count; i += 1) {
-    await seekTo(video, Math.min(end - 0.02, start + i / fps));
-    composeFrame(ctx, video, style);
-    const blob = await encode(quality);
-    encoded.push({
-      file: new Uint8Array(await blob.arrayBuffer()),
-      durationMs: Math.round(1000 / fps),
-    });
-    onProgress("kadrlar kodlaşdırılır", 0.1 + (0.85 * (i + 1)) / count);
-  }
-
-  // 3. Mux, then drop frames until the file fits WhatsApp's 500 KB budget.
-  let drop = 1;
-  let frames: WebpFrame[] = encoded.map((frame) => ({
-    file: frame.file,
-    durationMs: frame.durationMs,
-  }));
-  let bytes = buildAnimatedWebp(frames, STICKER_SIZE, 0);
-  // Drop frames until it fits; keep at least 2 frames so it stays animated.
-  // FPS is sacrificed only after quality reduction (done above) is exhausted.
-  while (bytes.length > STICKER_MAX_BYTES && frames.length > 2) {
-    drop *= 2;
-    const next = encoded
-      .filter((_, index) => index % drop === 0)
-      .map((frame) => ({
-        file: frame.file,
-        durationMs: Math.round((1000 / fps) * drop),
-      }));
-    if (next.length < 2) {
-      break;
-    }
-    frames = next;
-    bytes = buildAnimatedWebp(frames, STICKER_SIZE, 0);
-    onProgress("ölçü uyğunlaşdırılır", 0.96);
-  }
-
-  const buffer = bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-
-  return {
-    blob: new Blob([buffer], { type: "image/webp" }),
-    fps: fps / drop,
-    frameCount: frames.length,
-    quality,
-  };
+  throw lastError instanceof Error ? lastError : new Error("Stiker hazırlanmadı");
 }
 
 /* ------------------------------------------------------------------ */

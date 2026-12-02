@@ -9,3 +9,4 @@ dist-ssr
 *.log
 bot/auth/
 bot/.tmp/
+tmp/

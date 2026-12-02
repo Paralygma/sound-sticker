@@ -6,7 +6,8 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/index.js",
-    "check": "node src/selftest.js"
+    "check": "node src/selftest.js",
+    "doctor": "node src/doctor.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.0",

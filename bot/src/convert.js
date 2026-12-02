@@ -32,6 +32,10 @@ if (DESKTOP && !process.env.FFPROBE_PATH) {
 const FFMPEG = process.env.FFMPEG_PATH || bundledFfmpeg || "ffmpeg";
 const FFPROBE = process.env.FFPROBE_PATH || bundledFfprobe || "ffprobe";
 
+/** The binaries conversion actually uses (bundled, env override, or PATH). */
+export const FFMPEG_PATH = FFMPEG;
+export const FFPROBE_PATH = FFPROBE;
+
 
 export const STICKER_SIZE = 512;
 export const MAX_WEBP_BYTES = 495 * 1024;

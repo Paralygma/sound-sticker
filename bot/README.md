@@ -52,6 +52,25 @@ iPhone-da Termux yoxdur; iPhone üçün A yolu (bot başqa yerdə) və ya sounds
 - Bot ⏳ reaksiyası qoyur, hazır olanda əsl səsli stikeri göndərir və ✅ qoyur.
 - Videounu əvvəlcə saytdaki studiyada kəsib mətn yazsan, daha yaxşı nəticə alınır: **`sound-sticker.mp4`** faylını birbaşa bu çata göndər.
 
+## Özünü yoxlama (doctor)
+
+Bir şey işləmirsə, əvvəlcə bunu işə sal:
+
+```bash
+npm run doctor
+```
+
+O, Node versiyasını, `ffmpeg`/`ffprobe`-un tapılıb-tapılmadığını, `libwebp_anim` və `libopus`
+kodeklərini, WhatsApp cihazının qeydiyyatını (`auth/creds.json`) yoxlayır və 2 saniyəlik test
+videosunu çevirib nəticəni ölçür (512×512, animasiya, ≤495 KB, mono 48 kHz Opus). Uğursuz
+yoxlama konkret nəyin çatışmadığını göstərir — məsələn Termux-da `libwebp` olmayan ffmpeg.
+
+## Səs rədd olunarsa
+
+WhatsApp bəzən səsli stiker zərfini rədd edir (`smax-invalid 479`). Bu halda bot stikeri
+**avtomatik səssiz** göndərir və çata qısa izahat yazır — istifadəçi boş qalmır. Terminalda
+`səsli stiker rədd olundu` sətri görünərsə, alıcının WhatsApp versiyasını yoxla.
+
 ## Yoxlanılan və yoxlanılmayan
 
 `npm run check` bunları real olaraq yoxlayır: test videosunun çevrilməsi, WebP-nin 512×512 animasiyalı olması, EXIF blokunun varlığı, səsin mono 48 kHz Opus olması və protobuf-da `134 → 1 → 26 (stiker) → 26 (səs)` zəncirinin `deviceSentMessage` zərfində qalması.

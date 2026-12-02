@@ -9,6 +9,10 @@
  *     VP8X   animation flag + canvas size
  *     ANIM   background colour + loop count
  *     ANMF*  frame header (offset, size, duration, flags) + frame bitstream
+ *
+ * A frame may cover only part of the canvas: with the "do not blend" flag the
+ * area outside the rectangle keeps the previous frame's pixels, so unchanged
+ * regions are never encoded twice.
  */
 
 const ascii = (value: string) => Uint8Array.from(value, (c) => c.charCodeAt(0));
@@ -76,6 +80,11 @@ export type WebpFrame = {
   /** A complete still WebP file. */
   file: Uint8Array;
   durationMs: number;
+  /** Frame area inside the canvas; defaults to the whole canvas. */
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 };
 
 export function buildAnimatedWebp(
@@ -98,18 +107,31 @@ export function buildAnimatedWebp(
   const anim = chunk("ANIM", [Uint8Array.of(0, 0, 0, 0), Uint8Array.of(loop & 0xff, (loop >> 8) & 0xff)]);
 
   const anmfs = frames.map((frame) => {
+    const x = frame.x ?? 0;
+    const y = frame.y ?? 0;
+    const width = frame.width ?? size;
+    const height = frame.height ?? size;
+
+    if (x % 2 !== 0 || y % 2 !== 0) {
+      throw new Error("WebP kadr koordinatı cüt olmalıdır");
+    }
+    if (x + width > size || y + height > size || width < 1 || height < 1) {
+      throw new Error("WebP kadrı canvas-dan kənara çıxır");
+    }
+
     const header = concat([
-      u24le(0), // frame x / 2
-      u24le(0), // frame y / 2
-      u24le(size - 1),
-      u24le(size - 1),
+      u24le(x / 2),
+      u24le(y / 2),
+      u24le(width - 1),
+      u24le(height - 1),
       u24le(Math.max(10, Math.round(frame.durationMs))),
-      // flags: bit 1 = do not blend with the previous frame
+      // flags: bit 1 = do not blend, so pixels outside the frame rectangle stay
       Uint8Array.of(0x02),
     ]);
     return chunk("ANMF", [header, imageChunks(frame.file)]);
   });
 
+  // The header includes the "WEBP" fourcc that follows the RIFF size field.
   const payload = concat([ascii("WEBP"), vp8x, anim, ...anmfs]);
   return concat([ascii("RIFF"), u32le(payload.length), payload]);
 }

@@ -22,8 +22,18 @@ stiker göndərə bilmədiyi üçün sayt hər iki faylı hazır vəziyyətdə v
 - **Animasiyalı WebP** brauzerdə birbaşa kodlaşdırıla bilmir. `src/lib/webp.ts` kadrları
   `canvas.toBlob("image/webp")` ilə kodlayır, sonra VP8/VP8L bit axınlarını RIFF animasiya
   konteynerinə (VP8X + ANIM + ANMF) yığır.
-- **Ölçü uyğunlaşdırması**: bir neçə kadr üzərində keyfiyyət ölçülür, sonra bütün animasiya bir
-  keçiddə kodlanır. 500 KB-a sığmayanda kadr tezliyi avtomatik azaldılır.
+- **Yalnız dəyişən sahə kodlanır** (`src/lib/frames.ts`): hər kadr əvvəlki ilə müqayisə olunur.
+  Dəyişməyən kadr yalnız əvvəlki kadrın müddətini uzadır; dəyişən kadr isə bütöv 512×512 yerinə
+  yalnız dəyişən düzbucaqlı (ANMF frame rect, "do not blend" bayrağı ilə) kimi kodlanır.
+- **Kadrlar real vaxtda tutulur** (`src/lib/capture.ts`): hər kadr üçün ayrıca `seek` etmək yerinə
+  video səssiz oxudulur və `requestVideoFrameCallback` ilə kadrlar yığılır. Kodlaşdırma növbəsi
+  dolanda oxutma qısa müddət dayandırılır. `requestVideoFrameCallback` olmayanda və ya axın
+  dayananda avtomatik `seek` üsuluna keçir.
+- **Kodlaşdırma Web Worker-də** (`src/worker/sticker.worker.ts`, `OffscreenCanvas`) aparılır;
+  əsas thread yalnız kadrları ötürür. Worker/OffscreenCanvas olmayan brauzerdə eyni məntiq əsas
+  thread-də işləyir.
+- **Ölçü uyğunlaşdırması**: keyfiyyət pilləsi cari ortalamaya görə proqnozlaşdırılan yekun həcmə
+  əsasən aşağı/yuxarı dəyişir; həcm yenə 500 KB-ı aşırsa kadr tezliyi yarıya endirilir (ən azı 2 kadr).
 - **Səs**: video elementi Web Audio qrafına qoşulur (`MediaElementAudioSourceNode`) və seçilmiş
   aralıq `MediaRecorder` ilə yazılır. Format brauzerin dəstəyindən asılıdır (Ogg/Opus → M4A → WebM).
 - **Klip**: kadrlar yenidən 512×512 canvas-a çəkilir, `canvas.captureStream()` + səs treki
@@ -35,6 +45,7 @@ stiker göndərə bilmədiyi üçün sayt hər iki faylı hazır vəziyyətdə v
 npm install
 npm run dev      # http://localhost:3000
 npm run build    # tip yoxlaması + production build
+npm test         # WebP muxer, kadr diff-i və büdcə alqoritmi testləri (node --test)
 ```
 
 ## Struktur
@@ -44,8 +55,13 @@ src/
   App.tsx          interfeys və axın
   styles.css       dizayn
   lib/render.ts    kadr kompozisiyası (cover crop + mətn)
-  lib/webp.ts      animasiyalı WebP muxer
-  lib/export.ts    kadr tutma, ölçü uyğunlaşdırma, səs/klip yazma
+  lib/webp.ts      animasiyalı WebP muxer (kadr düzbucaqlıları ilə)
+  lib/frames.ts    kadr diff-i, keyfiyyət pillələri, həcm büdcəsi (təmiz funksiyalar)
+  lib/sticker.ts   kadrları axın şəklində yığan assembler
+  lib/capture.ts   real vaxtda və ya seek ilə kadr tutma
+  lib/worker-encoder.ts  worker ilə kodlaşdırma (geri təzyiq ilə)
+  worker/         OffscreenCanvas kodlaşdırıcısı
+  lib/export.ts    orkestrasiya, səs/klip yazma
 ```
 
 ## Dəstək
