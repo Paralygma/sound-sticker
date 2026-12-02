@@ -1,14 +1,35 @@
 import { execFile } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ffmpegPath from "ffmpeg-static";
-import ffprobeStatic from "ffprobe-static";
 import { buildStickerExif, injectWebpExif } from "./exif.js";
 
-// Android/Termux kimi yerlərdə sistem FFmpeg-i göstərmək üçün env ilə üstələmək olar.
-const FFMPEG = process.env.FFMPEG_PATH || ffmpegPath;
-const FFPROBE = process.env.FFPROBE_PATH || ffprobeStatic.path;
+// ffmpeg-static / ffprobe-static desktop binary-lər daşıyır və Android/Termux-da
+// "Unsupported platform." atır. Ona görə require-u try/catch içində edirik;
+// Termux-da FFMPEG_PATH / FFPROBE_PATH env ilə sistem ffmpeg göstərilir.
+const require = createRequire(import.meta.url);
+let bundledFfmpeg = null;
+let bundledFfprobe = null;
+try {
+  bundledFfmpeg = require("ffmpeg-static");
+} catch {
+  bundledFfmpeg = null;
+}
+try {
+  bundledFfprobe = require("ffprobe-static")?.path ?? null;
+} catch {
+  bundledFfprobe = null;
+}
+
+const FFMPEG = process.env.FFMPEG_PATH || bundledFfmpeg;
+const FFPROBE = process.env.FFPROBE_PATH || bundledFfprobe;
+
+if (!FFMPEG || !FFPROBE) {
+  throw new Error(
+    "FFmpeg/ffprobe tapılmadı. Termux-da FFMPEG_PATH və FFPROBE_PATH təyin et (məs. /data/data/com.termux/files/usr/bin/ffmpeg).",
+  );
+}
 
 export const STICKER_SIZE = 512;
 export const MAX_WEBP_BYTES = 1_000_000;

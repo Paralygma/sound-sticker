@@ -5,10 +5,23 @@
  *  3. the patched proto actually writes fields 134 and 26.
  */
 import { execFile } from "node:child_process";
+import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ffmpegPath from "ffmpeg-static";
+const require = createRequire(import.meta.url);
+let ffmpegPath = process.env.FFMPEG_PATH || null;
+if (!ffmpegPath) {
+  try {
+    ffmpegPath = require("ffmpeg-static");
+  } catch {
+    ffmpegPath = null;
+  }
+}
+if (!ffmpegPath) {
+  console.error("FFmpeg tapılmadı. FFMPEG_PATH təyin et.");
+  process.exit(1);
+}
 import { proto } from "@whiskeysockets/baileys";
 import { convertToSoundSticker, describe } from "./convert.js";
 import { patchSoundStickerProto, readFieldNumbers } from "./proto-patch.js";
