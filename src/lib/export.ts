@@ -5,7 +5,7 @@ import { composeFrame, STICKER_SIZE, type StickerStyle } from "./render";
 export const MAX_SECONDS = 10;
 export const STICKER_MAX_BYTES = 500 * 1024;
 export const AUDIO_MAX_BYTES = 1024 * 1024;
-export const TARGET_FPS = 24;
+export const TARGET_FPS = 30;
 
 export type Progress = (label: string, ratio: number) => void;
 
@@ -161,7 +161,7 @@ export async function buildSticker(
 
   const fps = TARGET_FPS;
   const count = Math.max(2, Math.round((end - start) * fps));
-  const qualities = [0.92, 0.82, 0.7, 0.55, 0.42];
+  const qualities = [0.92, 0.82, 0.7, 0.55, 0.42, 0.3, 0.2];
 
   // 1. Probe a few frames so the whole animation can be sized in one pass.
   const probeCount = Math.min(3, count);
@@ -209,7 +209,7 @@ export async function buildSticker(
     durationMs: frame.durationMs,
   }));
   let bytes = buildAnimatedWebp(frames, STICKER_SIZE, 0);
-  while (bytes.length > STICKER_MAX_BYTES && fps / drop > 2) {
+  while (bytes.length > STICKER_MAX_BYTES && fps / drop >= 25) {
     drop *= 2;
     frames = encoded
       .filter((_, index) => index % drop === 0)

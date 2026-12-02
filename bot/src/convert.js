@@ -80,6 +80,7 @@ async function encodeWebp(input, out, { seconds, fps, quality }) {
     "-lossless", "0",
     "-preset", "picture",
     "-q:v", String(quality),
+    "-compression_level", "6",
     "-cr_threshold", "0",
     "-loop", "0",
     out,
@@ -133,7 +134,7 @@ export async function convertToSoundSticker(input, options = {}) {
   if (!info.hasVideo) {
     throw new Error("Faylda video yoxdur");
   }
-  const seconds = Math.max(
+  let seconds = Math.max(
     0.5,
     Math.min(maxSeconds, info.duration || maxSeconds, info.duration ? info.duration : maxSeconds),
   );
@@ -149,23 +150,64 @@ export async function convertToSoundSticker(input, options = {}) {
     const ladder = [
       { fps: 30, quality: 90 },
       { fps: 30, quality: 75 },
-      { fps: 24, quality: 85 },
-      { fps: 24, quality: 70 },
-      { fps: 20, quality: 80 },
-      { fps: 20, quality: 65 },
-      { fps: 15, quality: 78 },
-      { fps: 15, quality: 62 },
-      { fps: 12, quality: 72 },
-      { fps: 12, quality: 55 },
-      { fps: 10, quality: 65 },
-      { fps: 10, quality: 48 },
-      { fps: 8, quality: 55 },
-      { fps: 8, quality: 40 },
+      { fps: 30, quality: 60 },
+      { fps: 30, quality: 45 },
+      { fps: 30, quality: 30 },
+      { fps: 30, quality: 20 },
+      { fps: 30, quality: 12 },
+      { fps: 30, quality: 8 },
+      { fps: 25, quality: 85 },
+      { fps: 25, quality: 70 },
+      { fps: 25, quality: 55 },
+      { fps: 25, quality: 40 },
+      { fps: 25, quality: 28 },
+      { fps: 25, quality: 18 },
+      { fps: 25, quality: 10 },
+      { fps: 25, quality: 6 },
     ];
 
+    // If full duration cannot fit even at lowest quality, shorten the animation
+    // (fps stays >= 25) until it fits under the WhatsApp limit.
+    const durationCandidates = [];
+    for (let d = seconds; d >= 2; d = Math.max(2, d - 2)) {
+      const r = Math.round(d * 10) / 10;
+      if (!durationCandidates.includes(r)) durationCandidates.push(r);
+      if (d <= 2) break;
+    }
+
+    const lowest = { fps: 25, quality: 6 };
+    let fitDuration = null;
+    for (const dur of durationCandidates) {
+      if (dur < seconds) {
+        log(`müddət qısaldılır: ${dur}s`);
+      }
+      attempts += 1;
+      log(`yoxlanır ${dur}s · ${lowest.fps} fps · q${lowest.quality}`);
+      await encodeWebp(input, webpPath, { seconds: dur, ...lowest });
+      const rawLow = await readFile(webpPath);
+      const lowWebp = injectWebpExif(
+        rawLow,
+        buildStickerExif({ pack, author, emojis }),
+        { width: STICKER_SIZE, height: STICKER_SIZE },
+      );
+      if (lowWebp.length <= MAX_WEBP_BYTES) {
+        fitDuration = dur;
+        break;
+      }
+    }
+
+    if (fitDuration === null) {
+      throw new Error(
+        `Stiker həcmi limiti aşdı: ${(webp?.length || 0) / 1024 | 0} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB`,
+      );
+    }
+
+    seconds = fitDuration;
+    webp = null;
+    let fit = false;
     for (const step of ladder) {
       attempts += 1;
-      log(`webp ${step.fps} fps · q${step.quality}`);
+      log(`webp ${seconds}s · ${step.fps} fps · q${step.quality}`);
       await encodeWebp(input, webpPath, { seconds, ...step });
       const raw = await readFile(webpPath);
       webp = injectWebpExif(
@@ -175,11 +217,12 @@ export async function convertToSoundSticker(input, options = {}) {
       );
       used = step;
       if (webp.length <= MAX_WEBP_BYTES) {
+        fit = true;
         break;
       }
     }
 
-    if (webp.length > MAX_WEBP_BYTES) {
+    if (!fit || webp.length > MAX_WEBP_BYTES) {
       throw new Error(
         `Stiker həcmi limiti aşdı: ${(webp.length / 1024).toFixed(0)} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB`,
       );
