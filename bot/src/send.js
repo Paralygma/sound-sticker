@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   generateMessageIDV2,
   prepareWAMessageMedia,
@@ -53,6 +54,9 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
   if (!stickerMedia?.stickerMessage) {
     throw new Error("Stiker media hazırlanmadı");
   }
+  stickerMedia.stickerMessage.isAnimated = true;
+  stickerMedia.stickerMessage.stickerSentTs = Date.now();
+  stickerMedia.stickerMessage.premium = 0;
 
   let audioMedia = null;
   if (payload.ogg) {
@@ -76,6 +80,7 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
     audioMessage: audioMedia,
     seconds: payload.audioSeconds || payload.seconds,
   });
+  content.messageContextInfo = { messageSecret: randomBytes(32) };
 
   const messageId = generateMessageIDV2(sock.user?.id);
   await sock.relayMessage(jid, content, {

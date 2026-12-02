@@ -24,9 +24,20 @@ export function patchSoundStickerProto(proto) {
     StickerMessage.prototype.audioMessage = null;
   }
 
+  const STICKER_PREMIUM_FIELD = 24 * 8 + 0;
+  const STICKER_EMOJIS_FIELD = 25 * 8 + 2;
+
   const stickerEncode = StickerMessage.encode;
   StickerMessage.encode = function encodeWithAudio(message, writer) {
     const out = stickerEncode.call(this, message, writer);
+    // WhatsApp sound stickers carry premium=0 and the emoji list on the sticker node.
+    out.uint32(STICKER_PREMIUM_FIELD).uint32(0);
+    const emojis = Array.isArray(message?.emojis)
+      ? message.emojis.join("")
+      : (message?.emojis ?? null);
+    if (emojis) {
+      out.uint32(STICKER_EMOJIS_FIELD).string(String(emojis));
+    }
     if (message?.audioMessage != null) {
       Message.AudioMessage.encode(message.audioMessage, out.uint32(STICKER_AUDIO_FIELD).fork()).ldelim();
     }
