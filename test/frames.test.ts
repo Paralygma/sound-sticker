@@ -105,21 +105,37 @@ test("projection follows the recent per-frame size, not the whole average", () =
   );
 });
 
-test("quality jumps to the best step that fits the projected size", () => {
+test("quality aims at the best fitting step but moves at most one step per frame", () => {
   const limit = 495 * 1024;
   const base = { currentIndex: 0, bytes: 2000, recentBytes: 2000, remainingFrames: 90, limit };
 
   assert.equal(chooseQualityIndex(base), 0, "fits comfortably at the best quality");
 
-  const tight = chooseQualityIndex({ ...base, bytes: 400 * 1024 });
-  assert.ok(tight > 0, "steps down when over budget");
-  assert.ok(tight < QUALITIES.length - 1, "stops at a middle step when that already fits");
-
+  assert.equal(
+    chooseQualityIndex({ ...base, bytes: 400 * 1024 }),
+    1,
+    "a far-off target still only steps down once",
+  );
   assert.equal(
     chooseQualityIndex({ ...base, bytes: 480 * 1024 }),
-    QUALITIES.length - 1,
-    "falls to the floor when nothing fits",
+    1,
+    "the worst case does not fall straight to the floor",
   );
+
+  const floor = { ...base, currentIndex: QUALITIES.length - 1 };
+  assert.equal(chooseQualityIndex({ ...floor, bytes: 400 * 1024 }), QUALITIES.length - 1, "stays at the floor while it is required");
+  assert.equal(chooseQualityIndex(floor), QUALITIES.length - 2, "climbs back only one step at a time");
+
+  // Each call can move one step, so repeated calls converge on the target.
+  let index = 0;
+  for (let step = 0; step < QUALITIES.length; step += 1) {
+    const next = chooseQualityIndex({ ...base, currentIndex: index, bytes: 480 * 1024 });
+    assert.ok(next - index <= 1, "never jumps more than one step down");
+    assert.ok(index - next <= 1, "never jumps more than one step up");
+    index = next;
+  }
+  assert.equal(index, QUALITIES.length - 1, "converges on the level that fits");
+
   assert.equal(
     chooseQualityIndex({ ...base, recentBytes: null }),
     0,

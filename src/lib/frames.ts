@@ -136,12 +136,14 @@ export function projectFinalBytes(options: {
 }
 
 /**
- * Picks the best quality whose projected size fits the budget, in one step.
+ * Picks the next quality: the best level whose projected size fits the budget,
+ * but never more than one step away from the current level.
  *
- * Frame sizes scale roughly with the quality setting, so the next quality is
- * found by scaling the measured per-frame size instead of walking the ladder
- * one step per frame — walking spends too much of the budget before it settles.
- * Without a measurement yet (first frame) the current quality is kept.
+ * Frame sizes scale roughly with the quality setting, so the target level is
+ * found by scaling the measured per-frame size rather than walking the ladder.
+ * The one-step limit keeps consecutive frames visually similar: jumping several
+ * steps at once makes the sticker flicker. Without a measurement yet (first
+ * frame) the current quality is kept.
  */
 export function chooseQualityIndex(options: {
   currentIndex: number;
@@ -158,12 +160,17 @@ export function chooseQualityIndex(options: {
   const budget = limit * BUDGET_TARGET;
   const scale = (index: number) => recentBytes * (QUALITIES[index] / QUALITIES[currentIndex]);
 
+  let best = QUALITIES.length - 1;
   for (let index = 0; index < QUALITIES.length; index += 1) {
     if (bytes + scale(index) * remainingFrames <= budget) {
-      return index;
+      best = index;
+      break;
     }
   }
-  return QUALITIES.length - 1;
+
+  const lowest = Math.max(0, currentIndex - 1);
+  const highest = Math.min(QUALITIES.length - 1, currentIndex + 1);
+  return Math.max(lowest, Math.min(highest, best));
 }
 
 /**
