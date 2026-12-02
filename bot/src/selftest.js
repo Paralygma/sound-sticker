@@ -24,7 +24,7 @@ if (!ffmpegPath) {
   process.exit(1);
 }
 import { proto } from "@whiskeysockets/baileys";
-import { convertToSoundSticker, describe } from "./convert.js";
+import { convertToSoundSticker, describe, MAX_WEBP_BYTES } from "./convert.js";
 import { patchSoundStickerProto, readFieldNumbers } from "./proto-patch.js";
 import { buildSoundStickerContent } from "./send.js";
 
@@ -117,7 +117,7 @@ try {
       `${sticker.seconds.toFixed(2)} san · ${sticker.fps} fps · q${sticker.quality} · ${sticker.attempts} cəhd`,
   );
 
-  if (sticker.webp.length > 1_000_000) {
+  if (sticker.webp.length > MAX_WEBP_BYTES) {
     fail("WebP 1 MB-dan böyükdür");
   }
   const riff = sticker.webp.toString("ascii", 0, 4);

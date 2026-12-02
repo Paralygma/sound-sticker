@@ -33,7 +33,7 @@ const FFPROBE = process.env.FFPROBE_PATH || bundledFfprobe || "ffprobe";
 
 
 export const STICKER_SIZE = 512;
-export const MAX_WEBP_BYTES = 1_000_000;
+export const MAX_WEBP_BYTES = 480 * 1024;
 export const MAX_SECONDS = 10;
 export const MAX_AUDIO_SECONDS = 9.9;
 
@@ -150,6 +150,13 @@ export async function convertToSoundSticker(input, options = {}) {
       { fps: 12, quality: 45 },
       { fps: 12, quality: 32 },
       { fps: 10, quality: 22 },
+      { fps: 10, quality: 15 },
+      { fps: 8, quality: 12 },
+      { fps: 6, quality: 10 },
+      { fps: 5, quality: 8 },
+      { fps: 4, quality: 6 },
+      { fps: 3, quality: 4 },
+      { fps: 2, quality: 3 },
     ];
 
     for (const step of ladder) {
@@ -166,6 +173,12 @@ export async function convertToSoundSticker(input, options = {}) {
       if (webp.length <= MAX_WEBP_BYTES) {
         break;
       }
+    }
+
+    if (webp.length > MAX_WEBP_BYTES) {
+      throw new Error(
+        `Stiker həcmi limiti aşdı: ${(webp.length / 1024).toFixed(0)} KB > ${(MAX_WEBP_BYTES / 1024).toFixed(0)} KB`,
+      );
     }
 
     const audioSeconds = Math.min(seconds, MAX_AUDIO_SECONDS);
