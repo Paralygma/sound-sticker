@@ -7,11 +7,12 @@
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { platform as osPlatform, tmpdir } from "node:os";
 import { join } from "node:path";
 const require = createRequire(import.meta.url);
+const DESKTOP = ["darwin", "linux", "win32"].includes(osPlatform());
 let ffmpegPath = process.env.FFMPEG_PATH || null;
-if (!ffmpegPath) {
+if (!ffmpegPath && DESKTOP) {
   try {
     ffmpegPath = require("ffmpeg-static");
   } catch {

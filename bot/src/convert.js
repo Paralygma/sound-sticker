@@ -1,25 +1,31 @@
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { platform as osPlatform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildStickerExif, injectWebpExif } from "./exif.js";
 
-// ffmpeg-static / ffprobe-static desktop binary-lər daşıyır və Android/Termux-da
-// "Unsupported platform." atır. Ona görə require-u try/catch içində edirik;
-// Termux-da FFMPEG_PATH / FFPROBE_PATH env ilə sistem ffmpeg göstərilir.
+// ffmpeg-static / ffprobe-static yalnız desktop platformları dəstəkləyir.
+// ffprobe-static dəstəklənməyən platformada require() zamanı process.exit(1) çağırır,
+// ona görə Termux/Android-də onu ümumiyyətlə require etmirik; sistem ffmpeg
+// FFMPEG_PATH / FFPROBE_PATH env ilə göstərilir.
+const DESKTOP = ["darwin", "linux", "win32"].includes(osPlatform());
 const require = createRequire(import.meta.url);
 let bundledFfmpeg = null;
 let bundledFfprobe = null;
-try {
-  bundledFfmpeg = require("ffmpeg-static");
-} catch {
-  bundledFfmpeg = null;
+if (DESKTOP && !process.env.FFMPEG_PATH) {
+  try {
+    bundledFfmpeg = require("ffmpeg-static");
+  } catch {
+    bundledFfmpeg = null;
+  }
 }
-try {
-  bundledFfprobe = require("ffprobe-static")?.path ?? null;
-} catch {
-  bundledFfprobe = null;
+if (DESKTOP && !process.env.FFPROBE_PATH) {
+  try {
+    bundledFfprobe = require("ffprobe-static")?.path ?? null;
+  } catch {
+    bundledFfprobe = null;
+  }
 }
 
 const FFMPEG = process.env.FFMPEG_PATH || bundledFfmpeg;
