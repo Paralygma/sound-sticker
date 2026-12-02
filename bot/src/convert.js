@@ -28,14 +28,9 @@ if (DESKTOP && !process.env.FFPROBE_PATH) {
   }
 }
 
-const FFMPEG = process.env.FFMPEG_PATH || bundledFfmpeg;
-const FFPROBE = process.env.FFPROBE_PATH || bundledFfprobe;
+const FFMPEG = process.env.FFMPEG_PATH || bundledFfmpeg || "ffmpeg";
+const FFPROBE = process.env.FFPROBE_PATH || bundledFfprobe || "ffprobe";
 
-if (!FFMPEG || !FFPROBE) {
-  throw new Error(
-    "FFmpeg/ffprobe tapılmadı. Termux-da FFMPEG_PATH və FFPROBE_PATH təyin et (məs. /data/data/com.termux/files/usr/bin/ffmpeg).",
-  );
-}
 
 export const STICKER_SIZE = 512;
 export const MAX_WEBP_BYTES = 1_000_000;
