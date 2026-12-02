@@ -3,8 +3,8 @@
  *
  * Everything here is pure and free of DOM/type imports so `node --test` can
  * exercise it directly. The encoder only needs three things from a frame pair:
- * which rectangle actually changed, what quality to use next, and how to drop
- * frames when the file is still over budget.
+ * which rectangle actually changed, what quality to use next, and when dropping
+ * frames is unavoidable.
  */
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -20,6 +20,8 @@ export const DIFF_DELTA = 12;
 export const DIFF_MARGIN = 12;
 /** Above this share of changed samples the whole frame is re-encoded. */
 export const DIFF_FULL_RATIO = 0.6;
+/** Share of the byte limit the encoder aims for, leaving room for estimation error. */
+export const BUDGET_TARGET = 0.94;
 
 /**
  * Clamps a rectangle to the canvas, snaps its origin to an even pixel (WebP
@@ -134,60 +136,56 @@ export function projectFinalBytes(options: {
 }
 
 /**
- * Steps the quality ladder to keep the projected size inside the budget, and
- * climbs back up while there is plenty of headroom.
+ * Picks the best quality whose projected size fits the budget, in one step.
+ *
+ * Frame sizes scale roughly with the quality setting, so the next quality is
+ * found by scaling the measured per-frame size instead of walking the ladder
+ * one step per frame — walking spends too much of the budget before it settles.
+ * Without a measurement yet (first frame) the current quality is kept.
  */
-export function chooseQualityIndex(index: number, projectedBytes: number, limit: number): number {
-  const last = QUALITIES.length - 1;
-  if (projectedBytes > limit * 0.96) {
-    return Math.min(last, index + 1);
+export function chooseQualityIndex(options: {
+  currentIndex: number;
+  bytes: number;
+  recentBytes: number | null;
+  remainingFrames: number;
+  limit: number;
+}): number {
+  const { currentIndex, bytes, recentBytes, remainingFrames, limit } = options;
+  if (recentBytes === null) {
+    return currentIndex;
   }
-  if (projectedBytes < limit * 0.55) {
-    return Math.max(0, index - 1);
-  }
-  return index;
-}
 
-/**
- * Keeps every `drop`-th entry and folds the durations of the skipped ones into
- * the kept frame, so total animation length never changes.
- */
-export function applyDrop<T extends { durationMs: number }>(entries: T[], drop: number): T[] {
-  if (drop <= 1) {
-    return entries.slice();
-  }
-  const out: T[] = [];
-  for (let i = 0; i < entries.length; i += drop) {
-    const window = entries.slice(i, i + drop);
-    const durationMs = window.reduce((sum, entry) => sum + entry.durationMs, 0);
-    out.push({ ...window[0], durationMs });
-  }
-  return out;
-}
+  const budget = limit * BUDGET_TARGET;
+  const scale = (index: number) => recentBytes * (QUALITIES[index] / QUALITIES[currentIndex]);
 
-/**
- * Muxes, and halves the frame rate while the result is too large, never going
- * below `minFrames` so the sticker stays animated.
- */
-export function planBudget<T extends { durationMs: number }>(
-  entries: T[],
-  limit: number,
-  mux: (items: T[]) => Uint8Array,
-  minFrames = 2,
-): { entries: T[]; bytes: Uint8Array; drop: number } {
-  let drop = 1;
-  let kept = entries;
-  let bytes = mux(kept);
-
-  while (bytes.length > limit && kept.length > minFrames) {
-    drop *= 2;
-    const next = applyDrop(entries, drop);
-    if (next.length < minFrames) {
-      break;
+  for (let index = 0; index < QUALITIES.length; index += 1) {
+    if (bytes + scale(index) * remainingFrames <= budget) {
+      return index;
     }
-    kept = next;
-    bytes = mux(kept);
   }
+  return QUALITIES.length - 1;
+}
 
-  return { entries: kept, bytes, drop };
+/**
+ * Whether the encoder should halve the frame rate: quality is at its lowest
+ * step and the projected file is still above the target. Frames are stored as
+ * diffs, so the rate has to be halved *before* the dropped frame is encoded.
+ */
+export function shouldHalveFrameRate(options: {
+  qualityIndex: number;
+  stride: number;
+  totalFrames: number;
+  encodedFrames: number;
+  projectedBytes: number;
+  limit: number;
+}): boolean {
+  const { qualityIndex, stride, totalFrames, encodedFrames, projectedBytes, limit } = options;
+  if (qualityIndex < QUALITIES.length - 1 || encodedFrames < 2) {
+    return false;
+  }
+  // Never drop below two frames: the sticker has to stay animated.
+  if (totalFrames / stride < 2) {
+    return false;
+  }
+  return projectedBytes > limit * BUDGET_TARGET;
 }

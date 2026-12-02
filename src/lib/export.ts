@@ -132,13 +132,15 @@ function graphFor(video: HTMLVideoElement): Graph {
 /* ------------------------------------------------------------------ */
 
 function createMainThreadEncoder(options: EncoderOptions): FrameEncoder {
-  let assembler = new StickerAssembler({
-    size: options.size,
-    limit: options.limit,
-    fps: options.fps,
-    totalFrames: options.totalFrames,
-    encode: createCanvasEncoder(),
-  });
+  const make = () =>
+    new StickerAssembler({
+      size: options.size,
+      limit: options.limit,
+      fps: options.fps,
+      totalFrames: options.totalFrames,
+      encode: createCanvasEncoder(),
+    });
+  let assembler = make();
   return {
     async addFrame(pixels, durationMs) {
       await assembler.addFrame(pixels, durationMs);
@@ -146,13 +148,7 @@ function createMainThreadEncoder(options: EncoderOptions): FrameEncoder {
     },
     finish: () => assembler.finish(),
     reset() {
-      assembler = new StickerAssembler({
-        size: options.size,
-        limit: options.limit,
-        fps: options.fps,
-        totalFrames: options.totalFrames,
-        encode: createCanvasEncoder(),
-      });
+      assembler = make();
     },
     dispose() {
       /* nothing to release */

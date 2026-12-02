@@ -3,12 +3,11 @@ import test from "node:test";
 import {
   DIFF_MARGIN,
   QUALITIES,
-  applyDrop,
   chooseQualityIndex,
   cropPixels,
   diffRect,
-  planBudget,
   projectFinalBytes,
+  shouldHalveFrameRate,
   snapRect,
 } from "../src/lib/frames.ts";
 
@@ -106,55 +105,43 @@ test("projection follows the recent per-frame size, not the whole average", () =
   );
 });
 
-test("quality steps down when over budget and back up when there is room", () => {
+test("quality jumps to the best step that fits the projected size", () => {
   const limit = 495 * 1024;
-  assert.equal(chooseQualityIndex(0, 100 * 1024, limit), 0, "mid-range stays put");
-  assert.equal(chooseQualityIndex(0, 800 * 1024, limit), 1, "over budget steps down");
-  assert.equal(chooseQualityIndex(3, 100 * 1024, limit), 2, "plenty of headroom steps up");
-  assert.equal(chooseQualityIndex(0, 10 * 1024, limit), 0, "cannot go above the best quality");
+  const base = { currentIndex: 0, bytes: 2000, recentBytes: 2000, remainingFrames: 90, limit };
+
+  assert.equal(chooseQualityIndex(base), 0, "fits comfortably at the best quality");
+
+  const tight = chooseQualityIndex({ ...base, bytes: 400 * 1024 });
+  assert.ok(tight > 0, "steps down when over budget");
+  assert.ok(tight < QUALITIES.length - 1, "stops at a middle step when that already fits");
+
   assert.equal(
-    chooseQualityIndex(QUALITIES.length - 1, 800 * 1024, limit),
+    chooseQualityIndex({ ...base, bytes: 480 * 1024 }),
     QUALITIES.length - 1,
-    "cannot go below the lowest quality",
+    "falls to the floor when nothing fits",
   );
-});
-
-test("applyDrop keeps durations intact", () => {
-  const entries = Array.from({ length: 6 }, () => ({ durationMs: 33, id: Math.random() }));
-  const dropped = applyDrop(entries, 2);
-
-  assert.equal(dropped.length, 3);
   assert.equal(
-    dropped.reduce((sum, entry) => sum + entry.durationMs, 0),
-    6 * 33,
-    "total animation length is preserved",
-  );
-  assert.deepEqual(applyDrop(entries, 1), entries);
-});
-
-test("planBudget lowers the frame rate until the file fits, but stays animated", () => {
-  const entries = Array.from({ length: 40 }, () => ({ durationMs: 33 }));
-  const mux = (items: { durationMs: number }[]) => new Uint8Array(items.length * 1000);
-
-  const planned = planBudget(entries, 5000, mux);
-
-  assert.ok(planned.bytes.length <= 5000, "fits the limit");
-  assert.ok(planned.entries.length >= 2, "stays animated");
-  assert.equal(planned.drop, 8);
-  assert.equal(
-    planned.entries.reduce((sum, entry) => sum + entry.durationMs, 0),
-    40 * 33,
-    "duration never shrinks",
+    chooseQualityIndex({ ...base, recentBytes: null }),
+    0,
+    "the first frame has no measurement yet",
   );
 });
 
-test("planBudget leaves a fitting file untouched", () => {
-  const entries = Array.from({ length: 10 }, () => ({ durationMs: 33 }));
-  const mux = (items: { durationMs: number }[]) => new Uint8Array(items.length * 100);
+test("the frame rate is halved only at the lowest quality and over budget", () => {
+  const base = {
+    qualityIndex: QUALITIES.length - 1,
+    stride: 1,
+    totalFrames: 300,
+    encodedFrames: 40,
+    projectedBytes: 900 * 1024,
+    limit: 495 * 1024,
+  };
 
-  const planned = planBudget(entries, 5000, mux);
-  assert.equal(planned.drop, 1);
-  assert.equal(planned.entries.length, 10);
+  assert.equal(shouldHalveFrameRate(base), true);
+  assert.equal(shouldHalveFrameRate({ ...base, qualityIndex: 0 }), false, "quality still has room");
+  assert.equal(shouldHalveFrameRate({ ...base, projectedBytes: 400 * 1024 }), false, "already fits");
+  assert.equal(shouldHalveFrameRate({ ...base, encodedFrames: 1 }), false, "keeps the start intact");
+  assert.equal(shouldHalveFrameRate({ ...base, stride: 200 }), false, "never below two frames");
 });
 
 test("the quality ladder is ordered from best to smallest", () => {
