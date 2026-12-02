@@ -52,7 +52,7 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
         ptt: false,
         seconds: Math.max(1, Math.round(payload.audioSeconds || payload.seconds || 1)),
       },
-      { upload, logger, jid },
+      { upload, logger, jid, mediaUploadTimeoutMs: 120000 },
     );
     audioMsg = prepared?.audioMessage || null;
     if (!audioMsg) {
@@ -65,6 +65,7 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
     userJid,
     upload,
     logger,
+    mediaUploadTimeoutMs: 120000,
   });
   if (!fullMsg?.message?.stickerMessage) {
     throw new Error("Stiker mesajı hazırlanmadı");
@@ -72,10 +73,6 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
 
   fullMsg.message.stickerMessage.isAnimated = true;
   fullMsg.message.stickerMessage.stickerSentTs = Date.now();
-  fullMsg.message.stickerMessage.premium = 0;
-  if (Array.isArray(payload.emojis) && payload.emojis.length) {
-    fullMsg.message.stickerMessage.emojis = payload.emojis.join("");
-  }
 
   if (audioBytes) {
     registerPendingSoundSticker(fullMsg.message.stickerMessage, {
@@ -88,7 +85,6 @@ export async function sendSoundSticker(sock, jid, payload, logger) {
   const messageId = fullMsg.key?.id || generateMessageIDV2(sock.user?.id);
   await sock.relayMessage(jid, fullMsg.message, {
     messageId,
-    additionalAttributes: { mediatype: "sticker" },
   });
 
   return { messageId, withSound: Boolean(audioBytes) };
