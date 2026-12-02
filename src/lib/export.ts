@@ -209,14 +209,20 @@ export async function buildSticker(
     durationMs: frame.durationMs,
   }));
   let bytes = buildAnimatedWebp(frames, STICKER_SIZE, 0);
-  while (bytes.length > STICKER_MAX_BYTES && fps / drop >= 25) {
+  // Drop frames until it fits; keep at least 2 frames so it stays animated.
+  // FPS is sacrificed only after quality reduction (done above) is exhausted.
+  while (bytes.length > STICKER_MAX_BYTES && frames.length > 2) {
     drop *= 2;
-    frames = encoded
+    const next = encoded
       .filter((_, index) => index % drop === 0)
       .map((frame) => ({
         file: frame.file,
         durationMs: Math.round((1000 / fps) * drop),
       }));
+    if (next.length < 2) {
+      break;
+    }
+    frames = next;
     bytes = buildAnimatedWebp(frames, STICKER_SIZE, 0);
     onProgress("ölçü uyğunlaşdırılır", 0.96);
   }
