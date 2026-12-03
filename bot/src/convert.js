@@ -71,6 +71,11 @@ export async function probe(file) {
   };
 }
 
+// The sticker frame is a full opaque black card with the video on top, so the
+// alpha plane is 100% opaque everywhere. libwebp still writes a ~200 B ALPH
+// chunk per frame (~4% of the budget) and marks every frame blend-ON, which is
+// what makes the client composite frames (grey blocks around moving edges).
+// We ask for yuv420p, and injectWebpExif drops the opaque alpha from the file.
 async function encodeWebp(input, out, { seconds, fps, quality }) {
   await run(FFMPEG, [
     "-y", "-v", "error",
@@ -79,7 +84,7 @@ async function encodeWebp(input, out, { seconds, fps, quality }) {
     "-an",
     "-vf",
     `fps=${fps},scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=increase:` +
-      `flags=lanczos,crop=${STICKER_SIZE}:${STICKER_SIZE},format=yuva420p,setpts=PTS-STARTPTS`,
+      `flags=lanczos,crop=${STICKER_SIZE}:${STICKER_SIZE},format=yuv420p,setpts=PTS-STARTPTS`,
     "-c:v", "libwebp_anim",
     "-lossless", "0",
     "-preset", "picture",
@@ -120,10 +125,13 @@ async function encodeAudio(input, work, out, seconds) {
   ]);
 }
 
-// FPS levels to try, high to low. For each, we first check whether even q=1
-// fits; if not, that FPS can never fit and we move down. Otherwise binary
-// search the highest quality that still fits (prioritising FPS over quality).
-const FPS_LEVELS = [30, 25, 24, 20, 18, 16, 15, 12, 10, 9, 8, 6, 5, 4, 3, 2, 1];
+// Quality-first policy: a sharper sticker reads far better than a smoother one,
+// so we pick the best quality that fits at a comfortable frame rate, and only
+// then spend the leftover budget on extra frames.
+const FPS_FLOOR = 10; // below this the motion is visibly choppy
+const FPS_LEVELS = [30, 25, 24, 20, 18, 16, 15, 12, 11, 10];
+// Used only when even q=1 does not fit at FPS_FLOOR.
+const LOW_FPS_LEVELS = [8, 6, 5, 4, 3, 2, 1];
 const MAX_QUALITY = 90;
 
 /**
@@ -169,62 +177,88 @@ export async function convertToSoundSticker(input, options = {}) {
     let used = { fps: 1, quality: 1 };
     let attempts = 0;
 
-    outer: for (const fps of FPS_LEVELS) {
-      // 1) Can this FPS fit at all (q=1)?
+    const exif = buildStickerExif({ pack, author, emojis, soundSha256 });
+    const encode = async (fps, quality) => {
       attempts += 1;
-      log(`webp ${seconds}s · ${fps} fps · q1 (yoxlama)`);
-      await encodeWebp(input, webpPath, { seconds, fps, quality: 1 });
-      let raw = await readFile(webpPath);
-      let candidate = injectWebpExif(
-        raw,
-        buildStickerExif({ pack, author, emojis, soundSha256 }),
-        { width: STICKER_SIZE, height: STICKER_SIZE },
-      );
-      if (candidate.length > MAX_WEBP_BYTES) {
-        // Even the lowest quality is too big at this FPS → drop FPS.
-        continue;
-      }
+      log(`webp ${seconds}s · ${fps} fps · q${quality}`);
+      await encodeWebp(input, webpPath, { seconds, fps, quality });
+      const raw = await readFile(webpPath);
+      return injectWebpExif(raw, exif, {
+        width: STICKER_SIZE,
+        height: STICKER_SIZE,
+        dropAlpha: true,
+      });
+    };
+    const fits = (buf) => buf.length <= MAX_WEBP_BYTES;
 
-      // 2) Binary search the highest quality that still fits.
-      let lo = 1;
-      let hi = MAX_QUALITY;
-      let bestQ = 1;
-      let bestBuf = candidate;
-      while (lo <= hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        attempts += 1;
-        log(`webp ${seconds}s · ${fps} fps · q${mid}`);
-        await encodeWebp(input, webpPath, { seconds, fps, quality: mid });
-        raw = await readFile(webpPath);
-        candidate = injectWebpExif(
-          raw,
-          buildStickerExif({ pack, author, emojis, soundSha256 }),
-          { width: STICKER_SIZE, height: STICKER_SIZE },
-        );
-        if (candidate.length <= MAX_WEBP_BYTES) {
-          bestQ = mid;
-          bestBuf = candidate;
-          lo = mid + 1;
+    // 1) Highest quality that still fits at FPS_FLOOR.
+    let lo = 1;
+    let hi = MAX_QUALITY;
+    let bestQ = 0;
+    let bestBuf = null;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const buf = await encode(FPS_FLOOR, mid);
+      if (fits(buf)) {
+        bestQ = mid;
+        bestBuf = buf;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+
+    if (bestQ >= 1) {
+      // 2) Spend what is left on frames: raise FPS at that quality. Size only
+      // grows with FPS, so binary search the highest level that still fits.
+      const higher = FPS_LEVELS.filter((fps) => fps > FPS_FLOOR).reverse();
+      let bestFps = FPS_FLOOR;
+      let loF = 0;
+      let hiF = higher.length - 1;
+      while (loF <= hiF) {
+        const mid = Math.floor((loF + hiF) / 2);
+        const buf = await encode(higher[mid], bestQ);
+        if (fits(buf)) {
+          bestFps = higher[mid];
+          bestBuf = buf;
+          loF = mid + 1;
         } else {
-          hi = mid - 1;
+          hiF = mid - 1;
         }
       }
       webp = bestBuf;
-      used = { fps, quality: bestQ };
-      break outer;
+      used = { fps: bestFps, quality: bestQ };
+    } else {
+      // 3) Even q=1 is too big at FPS_FLOOR (long, busy footage): fall back to
+      // the frame rate, keeping the highest FPS that fits and the best quality
+      // within it, so quality never drops below what the old policy produced.
+      outer: for (const fps of LOW_FPS_LEVELS) {
+        const low = await encode(fps, 1);
+        if (!fits(low)) continue;
+        let lo = 1;
+        let hi = MAX_QUALITY;
+        let fq = 1;
+        let fbuf = low;
+        while (lo <= hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const buf = await encode(fps, mid);
+          if (fits(buf)) {
+            fq = mid;
+            fbuf = buf;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        webp = fbuf;
+        used = { fps, quality: fq };
+        break outer;
+      }
     }
 
-    // Safety net: should never be reached because 1 fps / q1 always fits.
     if (!webp) {
-      attempts += 1;
-      log(`webp ${seconds}s · 1 fps · q1 (son cəhd)`);
-      await encodeWebp(input, webpPath, { seconds, fps: 1, quality: 1 });
-      const raw = await readFile(webpPath);
-      webp = injectWebpExif(
-        raw,
-        buildStickerExif({ pack, author, emojis, soundSha256 }),
-        { width: STICKER_SIZE, height: STICKER_SIZE },
-      );
+      // Safety net: 1 fps / q1 always fits.
+      webp = await encode(1, 1);
       used = { fps: 1, quality: 1 };
     }
 
