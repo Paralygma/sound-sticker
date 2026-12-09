@@ -114,7 +114,8 @@ try {
   log(
     `\r   ✓ webp ${(sticker.webp.length / 1024).toFixed(0)} KB · ` +
       `ogg ${sticker.ogg ? (sticker.ogg.length / 1024).toFixed(0) + " KB" : "yoxdur"} · ` +
-      `${sticker.seconds.toFixed(2)} san · ${sticker.fps} fps · q${sticker.quality} · ${sticker.attempts} cəhd`,
+      `${sticker.seconds.toFixed(2)} san · ${sticker.fps} fps · q${sticker.quality}` +
+      `${sticker.blur ? ` · yumşaltma ${sticker.blur}` : ""} · ${sticker.attempts} cəhd`,
   );
 
   if (sticker.webp.length > MAX_WEBP_BYTES) {

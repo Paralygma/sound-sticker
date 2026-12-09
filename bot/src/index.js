@@ -18,6 +18,11 @@ const COMMAND = (process.env.COMMAND || ".ssticker").toLowerCase();
 const AUTH_DIR = process.env.AUTH_DIR || "auth";
 const PAIRING_NUMBER = (process.env.PAIRING_NUMBER || "").replace(/[^\d]/g, "");
 const MAX_SECONDS = Number(process.env.MAX_SECONDS || 10);
+// Default: keep the whole clip. A shorter sticker is only used when even the
+// lowest settings cannot fit 495 KB.
+const MIN_SECONDS = Math.max(0.5, Number(process.env.MIN_SECONDS) || MAX_SECONDS);
+const QUALITY_FLOOR = Math.min(90, Math.max(1, Number(process.env.QUALITY_FLOOR) || 18));
+const FPS_FLOOR = Math.min(30, Math.max(1, Number(process.env.FPS_FLOOR) || 8));
 const WITH_SOUND = process.env.WITH_SOUND !== "false";
 const PACK = process.env.STICKER_PACK || "Sound Sticker";
 const AUTHOR = process.env.STICKER_AUTHOR || "paralygma";
@@ -87,6 +92,9 @@ async function handle(sock, msg) {
 
     const sticker = await convertToSoundSticker(tempPath, {
       maxSeconds: MAX_SECONDS,
+      minSeconds: MIN_SECONDS,
+      qualityFloor: QUALITY_FLOOR,
+      fpsFloor: FPS_FLOOR,
       withSound: WITH_SOUND,
       pack: PACK,
       author: AUTHOR,
@@ -133,7 +141,9 @@ async function handle(sock, msg) {
     console.log(
       `\r  hazır: ${(sticker.webp.length / 1024).toFixed(0)} KB webp · ` +
         `${sticker.ogg ? (sticker.ogg.length / 1024).toFixed(0) + " KB ogg" : "səssiz"} · ` +
-        `${sticker.seconds.toFixed(1)} san · ${sent.withSound ? "səsli stiker" : "səssiz stiker (fallback)"} göndərildi`,
+        `${sticker.seconds.toFixed(1)} san · ${sticker.fps} fps · q${sticker.quality}` +
+        `${sticker.blur ? ` · yumşaltma ${sticker.blur}` : ""} · ` +
+        `${sent.withSound ? "səsli stiker" : "səssiz stiker (fallback)"} göndərildi`,
     );
     await react(sock, jid, msg.key, "✅");
   } catch (error) {

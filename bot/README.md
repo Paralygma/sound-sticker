@@ -9,8 +9,36 @@ WhatsApp-da səs stikeri bir fayl deyil: stiker WebP-si ilə audio ayrı-ayrı y
 ## Nə edir
 
 1. Çatda video + caption `.ssticker` (və ya özünə yazdığın çata istənilən video) gəlir.
-2. Videodan 512×512 kvadrat animasiyalı WebP (≤ 1 MB, EXIF stiker metadatası ilə) və ayrıca Ogg/Opus mono 32 kbps səs (≤ 10 saniyə) hazırlanır.
+2. Videodan 512×512 kvadrat animasiyalı WebP (≤ 495 KB, EXIF stiker metadatası ilə) və ayrıca Ogg/Opus mono 32 kbps səs (≤ 10 saniyə) hazırlanır. Bot videonu default olaraq qısaltmır — 10 saniyəyə qədər tam saxlayır.
 3. İkisi `audioStickerMessage` zərfi ilə göndərilir — alıcı stikerdəki səs ikonuna toxunanda eşidir.
+
+## Keyfiyyət və uzunluq
+
+WhatsApp limiti: 512×512 animasiyalı WebP, 495 KB-a qədər, 10 saniyəyə qədər. 495 KB / 10 saniyə ≈ **400 kbit/s**. Bu, videonun istədiyi həcmdən 4-10 dəfə azdır, ona görə 10 saniyəlik stiker **həmişə** detal itirir — hansı ki onu kəsib 3 saniyə etməklə də həll olunmur.
+
+Bot 10 saniyəni **saxlayır** və itkini elə paylayır ki, sərt piksellər (16×16 bloklar) görünməsin:
+
+1. Kadr sürəti seçilir (default 12-dən başlayır, çox asan videoda 15-24-ə qalxır, çətin videoda 8-ə düşür).
+2. Keyfiyyət elə seçilir ki, fayl tam 495 KB-a yaxın olsun — artıq bayt qalmır.
+3. Keyfiyyət blok sərhədindən (`QUALITY_FLOOR=18`) aşağı düşməli olsa, bot əvvəlcə videonu **bir az yumşaldır** (`gblur`). Ölçmə: eyni 456 KB-da yumşaldılmış q25 sərt bloklar göstərmir, yumşaldılmamış q1 isə bloklarla örtülür.
+4. 495 KB-a heç cür sığmazsa, kadr sürəti 5-3-ə düşür, yalnız ondan sonra video `MIN_SECONDS`-ə qədər qısaldılır.
+
+Ölçülmüş nəticələr (10 saniyə, 512×512, ≤495 KB):
+
+| Video | Nəticə |
+| --- | --- |
+| 720p cizgi film (Big Buck Bunny) | 10.0 s · 15 fps · q25 · yumşaltma 2.0 · **456 KB** |
+| 1080p səs-küylü təbiət (ən pis hal) | 10.0 s · 8 fps · q16 · yumşaltma 5.5 · **445 KB** |
+| 3 saniyəlik test videosu | 3.0 s · 15 fps · q88 · **486 KB** |
+
+Nə üçün belə: ölçmə göstərdi ki, 10 saniyəlik 512×512 video keyfiyyət 25-də yumşaltma olmadan ~1.7 MB tutur. Ona görə 495 KB-da ya kadr azalır, ya detal azalır, ya da video qısalır. Bot ilk ikisini seçir.
+
+Tənzimləmə:
+
+- Daha kəskin, amma daha qısa stiker: `.env`-də `MIN_SECONDS=6` yaz — bot 10 saniyəyə görə mübarizə etməyəcək.
+- Daha axıcı hərəkət: `FPS_FLOOR`-u qaldır (məs. 10).
+- Daha az yumşaltma: `QUALITY_FLOOR`-u aşağı sal (məs. 10) — bloklar qayıdır.
+- Hər şeydən əvvəl keyfiyyət: 4-6 saniyəlik videolar göndər; onlar 2-3 dəfə kəskin görünür.
 
 ## Quraşdırma
 
