@@ -27,9 +27,11 @@ Bot 10 saniyəni **saxlayır** və itkini elə paylayır ki, sərt piksellər (1
 
 | Video | Nəticə |
 | --- | --- |
-| 720p cizgi film (Big Buck Bunny) | 10.0 s · 15 fps · q25 · yumşaltma 2.0 · **456 KB** |
-| 1080p səs-küylü təbiət (ən pis hal) | 10.0 s · 8 fps · q16 · yumşaltma 5.5 · **445 KB** |
-| 3 saniyəlik test videosu | 3.0 s · 15 fps · q88 · **486 KB** |
+| 720p cizgi film (Big Buck Bunny) | 10.0 s · 15 fps · q25 · yumşaltma 2.0 · **491 KB** |
+| 1080p səs-küylü təbiət (ən pis hal) | 10.0 s · 8 fps · q16 · yumşaltma 5.5 · **475 KB** |
+| 3 saniyəlik test videosu | 3.0 s · 12 fps · q90 · **424 KB** |
+
+Səs 48 kbps mono Opus-dur (10 saniyə üçün ~55 KB) və 495 KB büdcəsindən ayrı sayılır.
 
 Nə üçün belə: ölçmə göstərdi ki, 10 saniyəlik 512×512 video keyfiyyət 25-də yumşaltma olmadan ~1.7 MB tutur. Ona görə 495 KB-da ya kadr azalır, ya detal azalır, ya da video qısalır. Bot ilk ikisini seçir.
 
@@ -62,15 +64,48 @@ Bot Node.js prosesidir, telefonda dövlətli deyil; telefon isə yalnız adi Wha
 **B) Bot Android telefonda özü (Termux).** Yalnız Android üçün: Termux-da Node.js və ffmpeg quraşdır, sistem FFmpeg-i göstər.
 
 ```bash
-pkg install nodejs ffmpeg
-git clone <repo> && cd sound-sticker/bot
+pkg install -y nodejs git ffmpeg
+git clone https://github.com/Paralygma/sound-sticker.git
+cd sound-sticker/bot
 npm install
 cp .env.example .env
-# .env-ə yaz:
-# FFMPEG_PATH=$PREFIX/bin/ffmpeg
-# FFPROBE_PATH=$PREFIX/bin/ffprobe
+```
+
+`.env` faylına sistem FFmpeg-ini yaz (Termux paketində `libwebp_anim` və `libopus` var):
+
+```
+FFMPEG_PATH=/data/data/com.termux/files/usr/bin/ffmpeg
+FFPROBE_PATH=/data/data/com.termux/files/usr/bin/ffprobe
+```
+
+Sonra botu işə sal:
+
+```bash
+termux-wake-lock      # telefon yuxuya gedəndə prosesi saxlayır
+npm run doctor        # hər şey hazırdırmı
 npm start
 ```
+
+**Yeniləmə** (yeni kod gələndə):
+
+```bash
+cd ~/sound-sticker
+git pull origin main
+cd bot
+npm install
+npm start
+```
+
+`npm start`-ı bağlasan bot da dayanır. Terminalı bağlayanda işləməyə davam etməsini istəsən `tmux` işlət:
+
+```bash
+pkg install -y tmux
+tmux new -s sticker     # içində: cd ~/sound-sticker/bot && npm start
+# Ctrl+B, sonra D → tmux-dan çıxır, bot işləyir
+tmux attach -t sticker  # geri qayıtmaq üçün
+```
+
+Log-u fayla yazmaq üçün: `npm start 2>&1 | tee -a ~/sticker.log`.
 
 iPhone-da Termux yoxdur; iPhone üçün A yolu (bot başqa yerdə) və ya soundsticker.app kimi hazır bot qalır.
 
@@ -94,6 +129,8 @@ videosunu çevirib nəticəni ölçür (512×512, animasiya, ≤495 KB, mono 48 
 yoxlama konkret nəyin çatışmadığını göstərir — məsələn Termux-da `libwebp` olmayan ffmpeg.
 
 ## Səs rədd olunarsa
+
+Hər mesaj ID-si yalnız bir dəfə emal olunur, tarix sinxronizasiyasından (`append`) gələn köhnə videolar isə emal edilmir — ona görə qoşulma zamanı köhnə videolar yenidən stikerə çevrilmir.
 
 WhatsApp bəzən səsli stiker zərfini rədd edir (`smax-invalid 479`). Bu halda bot stikeri
 **avtomatik səssiz** göndərir və çata qısa izahat yazır — istifadəçi boş qalmır. Terminalda

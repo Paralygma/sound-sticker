@@ -75,11 +75,11 @@ export async function probe(file) {
   };
 }
 
-// The sticker frame is a full opaque black card with the video on top, so the
-// alpha plane is 100% opaque everywhere. libwebp still writes a ~200 B ALPH
-// chunk per frame (~4% of the budget) and marks every frame blend-ON, which is
-// what makes the client composite frames (grey blocks around moving edges).
-// We ask for yuv420p, and injectWebpExif drops the opaque alpha from the file.
+// Frames are encoded against the previous canvas: libwebp stores each frame as
+// the changed rectangle and relies on its own blend/dispose flags. We never
+// touch those flags or drop the per-frame alpha, because that changes how every
+// frame after the first one is decoded (measured: 30-40% of all pixels moved by
+// more than 25 levels, which shows up as frozen, blocky stickers on the phone).
 async function encodeWebp(input, out, { seconds, fps, quality, blur = 0 }) {
   // A little softening before the downscale is the single best defence against
   // hard 16x16 blocks. WebP then spends its small budget on smooth gradients
@@ -124,11 +124,11 @@ async function encodeAudio(input, work, out, seconds) {
     "-y", "-v", "error",
     "-i", mid,
     "-c:a", "libopus",
-    "-b:a", "32k",
+    "-b:a", "48k",
     "-ac", "1",
     "-ar", "48000",
     "-vbr", "on",
-    "-application", "voip",
+    "-application", "audio",
     out,
   ]);
 }
@@ -147,8 +147,8 @@ async function encodeAudio(input, work, out, seconds) {
 // softening as needed to stay above SMOOTH_QUALITY. Fall back to a lower frame
 // rate only if even heavy softening is not enough.
 const SMOOTH_QUALITY = Number(process.env.SMOOTH_QUALITY) > 0 ? Number(process.env.SMOOTH_QUALITY) : 18;
-const FPS_FLOOR = 6; // below this motion looks like a slideshow
-const MIN_SECONDS = 3; // shortest clip used only when nothing else fits
+const FPS_FLOOR = 8; // below this motion looks like a slideshow
+const MIN_SECONDS = MAX_SECONDS; // keep the whole clip unless nothing else fits
 const MAX_QUALITY = 90;
 const FPS_LEVELS = [30, 24, 20, 15, 12, 10, 8, 6];
 const BLUR_LEVELS = [0, 0.8, 1.3, 2.0, 2.8, 4.0, 5.5];
@@ -220,7 +220,7 @@ export async function convertToSoundSticker(input, options = {}) {
     // Try the source frame rate (capped at 12), then the floor. Leftover bytes
     // buy extra frames after the budget is settled.
     const startFps = Math.max(1, Math.min(12, info.fps ? Math.round(info.fps) : 12));
-    const fpsCandidates = [...new Set([startFps, 8, Math.round(fpsFloor)])]
+    const fpsCandidates = [...new Set([startFps, floorFps])]
       .filter((value) => value >= 1 && value <= startFps)
       .sort((a, b) => b - a);
 
@@ -315,7 +315,6 @@ export async function convertToSoundSticker(input, options = {}) {
     const webp = injectWebpExif(bestBuf, exif, {
       width: STICKER_SIZE,
       height: STICKER_SIZE,
-      dropAlpha: true,
     });
     const used = { fps: bestFps, quality: bestQ, blur: bestBlur };
 

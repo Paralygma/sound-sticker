@@ -32,6 +32,28 @@ const EMOJIS = (process.env.EMOJIS || "🎵").split(/[\s,]+/).filter(Boolean);
 const logger = pino({ level: process.env.LOG_LEVEL || "warn" });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// WhatsApp can deliver the same message more than once (reconnect, history
+// sync). Convert and send each message id only once.
+const SEEN_LIMIT = 500;
+const MAX_MESSAGE_AGE_MS = 5 * 60 * 1000;
+const seen = new Map();
+
+function isNewMessage(msg) {
+  const id = msg?.key?.id;
+  if (!id) return true;
+  if (seen.has(id)) return false;
+  seen.set(id, Date.now());
+  if (seen.size > SEEN_LIMIT) {
+    seen.delete(seen.keys().next().value);
+  }
+  return true;
+}
+
+function isStale(msg) {
+  const stamp = Number(msg?.messageTimestamp) * 1000;
+  return stamp > 0 && Date.now() - stamp > MAX_MESSAGE_AGE_MS;
+}
+
 function extractVideo(message) {
   const content = normalizeMessageContent(message);
   if (!content) {
@@ -64,6 +86,22 @@ async function handle(sock, msg) {
   }
   const video = extractVideo(msg.message);
   if (!video) {
+    const text = normalizeMessageContent(msg.message)?.conversation ||
+      normalizeMessageContent(msg.message)?.extendedTextMessage?.text ||
+      "";
+    if (isTrigger(text) && msg.key?.fromMe) {
+      await sock
+        .sendMessage(
+          msg.key.remoteJid,
+          {
+            text:
+              `Videonu göndər, caption-a ${COMMAND} yaz.\n` +
+              "Bot onu 512×512 animasiyalı stikerə çevirib səsli göndərəcək.",
+          },
+          { quoted: msg },
+        )
+        .catch(() => {});
+    }
     return;
   }
 
@@ -168,10 +206,15 @@ async function start() {
 
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("messages.upsert", ({ messages, type }) => {
-    if (type !== "notify" && type !== "append") {
+    // "append" is history/offline sync; converting old videos there sends
+    // duplicate stickers. Only live messages are handled.
+    if (type !== "notify") {
       return;
     }
     for (const msg of messages) {
+      if (!msg?.message || isStale(msg) || !isNewMessage(msg)) {
+        continue;
+      }
       void handle(sock, msg);
     }
   });
