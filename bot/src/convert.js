@@ -150,16 +150,8 @@ const SMOOTH_QUALITY = Number(process.env.SMOOTH_QUALITY) > 0 ? Number(process.e
 const FPS_FLOOR = 8; // below this motion looks like a slideshow
 const MIN_SECONDS = MAX_SECONDS; // keep the whole clip unless nothing else fits
 const MAX_QUALITY = 90;
-// 15 fps is the target. Measured at a fixed 495 KB budget on 10 s clips:
-//   12 fps q16 SSIM 0.932 | 12 fps + soft 0.8 q26 SSIM 0.936
-//   15 fps + soft 1.3 q18 SSIM 0.926 | 20 fps + soft 2.8 q20 SSIM 0.907
-// So 15 fps costs about 1% structure and gains 25% more frames. Above 15 the
-// picture gets soft fast, so 15 is the default ceiling.
-const FPS_CEILING = Number(process.env.FPS_CEILING) > 0
-  ? Math.max(1, Math.min(30, Math.round(Number(process.env.FPS_CEILING))))
-  : 15;
 const FPS_LEVELS = [30, 24, 20, 15, 12, 10, 8, 6];
-const BLUR_LEVELS = [0, 0.6, 1.0, 1.3, 2.0, 2.8, 4.0, 5.5];
+const BLUR_LEVELS = [0, 0.8, 1.3, 2.0, 2.8, 4.0, 5.5];
 
 /**
  * Turns any video file into the two halves of a WhatsApp sound sticker.
@@ -209,8 +201,8 @@ export async function convertToSoundSticker(input, options = {}) {
     // index (measured: 440 KB at q1, 756 KB at q8, 1702 KB at q25 for a 10 s
     // 720p clip). Two probes give the slope, so one encode lands on budget
     // instead of a long bisection. That keeps the bot fast on a phone.
-    const fitAt = async (seconds, fps, blur) => {
-      const small = await bytesAt(seconds, fps, 4, blur);
+    const fitAt = async (seconds, fps, blur, knownSmall) => {
+      const small = knownSmall ?? (await bytesAt(seconds, fps, 4, blur));
       if (small > MAX_WEBP_BYTES) return null;
       const large = await bytesAt(seconds, fps, 40, blur);
       const slope = (large - small) / 36;
@@ -222,60 +214,40 @@ export async function convertToSoundSticker(input, options = {}) {
         q = Math.max(1, q - drop);
         buf = await encode(seconds, fps, q, blur);
       }
-      return { q, buf, small, slope };
+      return { q, buf };
     };
 
-    // Pick the frame rate first: the highest rate whose frames fit the budget at
-    // the quality floor with only mild softening. One encode per probe keeps
-    // this fast on a phone, and it gives the most frames the budget can carry
-    // without hard blocks. The leftover budget then goes into quality.
-    const sourceFps = info.fps ? Math.round(info.fps) : FPS_CEILING;
-    const startFps = Math.max(1, Math.min(FPS_CEILING, Math.max(floorFps, sourceFps)));
-    const fpsCandidates = [...new Set([startFps, 12, 10, floorFps])]
+    // Try the source frame rate (capped at 12), then the floor. Leftover bytes
+    // buy extra frames after the budget is settled.
+    const startFps = Math.max(1, Math.min(12, info.fps ? Math.round(info.fps) : 12));
+    const fpsCandidates = [...new Set([startFps, floorFps])]
       .filter((value) => value >= 1 && value <= startFps)
       .sort((a, b) => b - a);
-    const MILD_BLURS = [0, 0.6, 1.3];
 
     let seconds = requestedSeconds;
-    let choice = null;
-    for (let i = 0; i < fpsCandidates.length; i += 1) {
-      const fps = fpsCandidates[i];
-      let lastSize = 0;
-      for (const blur of MILD_BLURS) {
-        lastSize = await bytesAt(seconds, fps, smoothQuality, blur);
-        if (lastSize <= MAX_WEBP_BYTES) {
-          choice = { fps, blur };
-          break;
-        }
-      }
-      if (choice) break;
-      // Frame count drives size almost linearly, so skip the rates that cannot
-      // fit even with mild softening instead of probing them all.
-      while (
-        i + 1 < fpsCandidates.length &&
-        fpsCandidates[i + 1] > (fps * MAX_WEBP_BYTES) / lastSize
-      ) {
-        i += 1;
-      }
-    }
-
     let picked = null;
-    if (choice) {
-      const res = await fitAt(seconds, choice.fps, choice.blur);
-      if (res) picked = { ...choice, ...res };
-    }
-
-    // Still too big at the floor even with mild softening: soften harder at the
-    // lowest allowed frame rate before giving up frames.
-    if (!picked) {
-      const lowFps = fpsCandidates[fpsCandidates.length - 1] || floorFps;
-      for (const blur of BLUR_LEVELS.filter((value) => value > 1.3)) {
-        const res = await fitAt(seconds, lowFps, blur);
-        if (res) {
-          picked = { fps: lowFps, blur, ...res };
-          break;
-        }
+    for (const fps of fpsCandidates) {
+      const small = await bytesAt(seconds, fps, 4, 0);
+      let blurs = [0];
+      if (small > MAX_WEBP_BYTES) {
+        // Estimate the softening that brings quality 10 inside the budget.
+        const need = MAX_WEBP_BYTES / small;
+        const guess = Math.min(
+          BLUR_LEVELS[BLUR_LEVELS.length - 1],
+          Math.max(0, (1 / need - 1) / 0.85),
+        );
+        const ladder = BLUR_LEVELS.filter((value) => value >= guess);
+        blurs = ladder.length ? ladder : [BLUR_LEVELS[BLUR_LEVELS.length - 1]];
       }
+      for (const blur of blurs) {
+        const res = await fitAt(seconds, fps, blur, blur === 0 ? small : undefined);
+        if (!res) continue;
+        if (!picked || res.q > picked.q || (res.q === picked.q && fps > picked.fps)) {
+          picked = { fps, blur, ...res };
+        }
+        if (res.q >= smoothQuality) break;
+      }
+      if (picked && picked.q >= smoothQuality) break;
     }
 
     // Still too big: keep the whole clip but drop below the frame-rate floor
@@ -317,15 +289,8 @@ export async function convertToSoundSticker(input, options = {}) {
 
     let { fps: bestFps, q: bestQ, buf: bestBuf, blur: bestBlur } = picked;
 
-    // Spend the last bytes on extra frames, keeping the same quality. A nearly
-    // full budget cannot buy a whole frame, so skip the extra encodes then.
-    const slack = MAX_WEBP_BYTES - bestBuf.length;
-    const perFrame = bestBuf.length / Math.max(1, bestFps * seconds);
-    const extraFps = FPS_LEVELS.filter((value) => {
-      const extraFrames = (value - bestFps) * seconds;
-      return extraFrames > 0 && extraFrames * perFrame * 1.1 <= slack;
-    }).sort((a, b) => a - b);
-    for (const candidate of extraFps) {
+    // Spend the last bytes on extra frames, keeping the same quality.
+    for (const candidate of FPS_LEVELS.filter((value) => value > bestFps).sort((a, b) => a - b)) {
       const buf = await encode(seconds, candidate, bestQ, bestBlur);
       if (fits(buf)) {
         bestFps = candidate;
